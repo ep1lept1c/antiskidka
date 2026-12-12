@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import { STUDIO_MECHANICS } from '../../src/content/mechanics';
+import { createInitialScenario, getPreset, NICHE_PRESETS } from '../../src/content/presets';
+import { buildNicheScripts } from '../../src/content/scripts';
+import { LEVER_ORDER, type NicheId } from '../../src/contracts';
+import { buildChallengeQuestion, buildShareCardModel, generateActionKit } from '../../src/core/actionKit';
+import { calculateReport } from '../../src/core/finance';
+import { buildMarkdownReport } from '../../src/export/markdown';
+
+const niches: NicheId[] = ['salon', 'clinic', 'coffee', 'fitness', 'detailing', 'kids', 'furniture', 'custom'];
+
+describe('Niche content', () => {
+  it('defines all eight niches and the eight studio links', () => {
+    expect(NICHE_PRESETS.map((p) => p.id)).toEqual(niches);
+    expect(Object.keys(STUDIO_MECHANICS)).toEqual(['value', 'welcome', 'comeback', 'line', 'sarafan', 'partners', 'care', 'thanks']);
+    for (const [slug, mechanic] of Object.entries(STUDIO_MECHANICS)) {
+      expect(mechanic.slug).toBe(slug);
+      expect(mechanic.url).toBe('https://instrumenty-world.svpanov.ru/#/tool/' + slug);
+    }
+  });
+
+  it.each(niches)('provides five ready-to-send scripts and seven planned days for %s', (id) => {
+    const inputs = createInitialScenario(id);
+    const report = calculateReport(inputs);
+    const kit = generateActionKit(inputs, report);
+    expect(kit.scripts.map((script) => script.id)).toEqual(['gift', 'reactivation', 'upsell', 'review', 'partner']);
+    expect(kit.scripts).toEqual(buildNicheScripts(inputs, report));
+    for (const script of kit.scripts) {
+      expect(script.text.length).toBeGreaterThan(45);
+      expect(script.text.replace(/без скидок/gi, '')).not.toMatch(/скидк|[{}"]|(?:^|\s)я\s|\sоставил[аи]?\s/i);
+      expect(script.text).toMatch(/(?:^|\s)мы\s/i);
+      expect(STUDIO_MECHANICS[script.mechanicSlug]).toBeDefined();
+      if (script.id === 'review') expect(script.text.length).toBeLessThanOrEqual(300);
+    }
+    expect(kit.focusLever).toBe(report.topOpportunityId);
+    expect(kit.days).toHaveLength(7);
+    kit.days.forEach((day, index) => {
+      expect(day.relatedLever).toBe(kit.focusLever);
+      expect(day.dayLabel).toBe(`День ${index + 1}`);
+      expect(day.detail.length).toBeGreaterThan(30);
+      expect(day.deliverable).toBeTruthy();
+    });
+  });
+
+  it.each(niches)('uses each selected %s offer in the customer message', (id) => {
+    const preset = getPreset(id);
+    expect(preset.rewrites).toHaveLength(3);
+    for (const offer of preset.rewrites) {
+      const inputs = createInitialScenario(id);
+      inputs.assumptions.giftCost = offer.giftCost;
+      inputs.assumptions.giftPerceivedValue = offer.perceivedValue;
+      const script = buildNicheScripts(inputs, calculateReport(inputs))[0]!;
+      expect(script.text).toContain(offer.clientWording);
+      expect(script.text).not.toMatch(/скидк|[{}"]/i);
+    }
+  });
+
+  it('can focus on every lever and falls back to an audit without profitable opportunities', () => {
+    for (const lever of LEVER_ORDER) {
+      const inputs = createInitialScenario('salon');
+      Object.assign(inputs.assumptions, {
+        giftCost: lever === 'gift' ? 120 : 500,
+        welcomeDeltaRepeat: lever === 'welcome' ? 0.1 : 0,
+        upsellAttachRate: lever === 'upsell' ? 0.2 : 0,
+        referralRate: lever === 'referral' ? 0.15 : 0,
+        reactivationRate: lever === 'reactivation' ? 0.05 : 0,
+      });
+      inputs.enabledLevers[lever] = false;
+      const report = calculateReport(inputs);
+      const kit = generateActionKit(inputs, report);
+      expect(kit.focusLever).toBe(lever);
+      expect(kit.days[0]?.relatedLever).toBe(lever);
+      expect(kit.focusHeadline).toContain(report.levers[lever].title);
+      expect(kit.days).toHaveLength(7);
+    }
+    const zero = { ...createInitialScenario('custom'), newClients: 0, dormantBase: 0 };
+    const audit = generateActionKit(zero, calculateReport(zero));
+    expect(audit.focusLever).toBeNull();
+    expect(audit.days).toHaveLength(7);
+    expect(audit.scripts).toHaveLength(5);
+  });
+});
+
+describe('Challenge', () => {
+  const payload = { niche: 'salon', discountRate: 0.15, marginRate: 0.35, avgCheck: 3000, giftCost: 120 } as const;
+
+  it('asks for the minimum whole number of visits with unchanged costs', () => {
+    const quiz = buildChallengeQuestion(payload);
+    expect(quiz.options).toEqual([115, 143, 175]);
+    expect(quiz.correctVisits).toBe(175);
+    expect(quiz.extraVisitsPct).toBe(75);
+    expect(quiz.revealText).toContain('175');
+    expect(buildChallengeQuestion({ ...payload, discountRate: 0.1, marginRate: 0.4 }).correctVisits).toBe(134);
+    expect(buildChallengeQuestion({ ...payload, discountRate: 0.28, marginRate: 0.29 }).correctVisits).toBe(2900);
+    expect(buildChallengeQuestion({ ...payload, discountRate: 0 }).correctVisits).toBe(100);
+  });
+
+  it('switches to recovering lost contribution at full price when discounted visits cannot break even', () => {
+    const quiz = buildChallengeQuestion({ ...payload, discountRate: 0.3, marginRate: 0.2 });
+    expect(quiz.prompt).toContain('дополнительных визитов по полной цене');
+    expect(quiz.correctVisits).toBe(150);
+    expect(quiz.revealText).toContain('не поможет');
+  });
+
+  it('keeps three sorted, unique positive options for every whole-percent rate pair', () => {
+    for (let m = 5; m <= 95; m++) {
+      for (let d = 0; d <= 50; d++) {
+        const { options, correctVisits } = buildChallengeQuestion({ ...payload, marginRate: m / 100, discountRate: d / 100 });
+        const [a, b, c] = options;
+        const expected = d < m ? Math.ceil(100 * m / (m - d)) : Math.ceil(100 * d / m);
+        if (correctVisits !== expected || !(a > 0 && a < b && b < c) || !options.every(Number.isSafeInteger)
+          || !options.includes(correctVisits)) throw new Error(`m=${m}, d=${d}, expected=${expected}, got=${options.join(',')}`);
+      }
+    }
+  });
+});
+
+describe('Export and privacy', () => {
+  it.each(niches)('keeps private fields and money out of the %s percent-only JSON', (id) => {
+    const inputs = createInitialScenario(id);
+    inputs.newClients = 4511;
+    inputs.dormantBase = 41111;
+    inputs.avgCheck = 176543;
+    inputs.assumptions.fixedCostsMonthly = 777773;
+    const report = calculateReport(inputs);
+    const model = buildShareCardModel(inputs, report, 'percent-only');
+    const serialized = JSON.stringify(model);
+    expect(serialized).not.toMatch(/₽|руб\.|4511|41111|176543|777773|revenue|drain|formatted|avgCheck|giftCost|fixedCosts|newClients|dormantBase/i);
+    expect(model.mode).toBe('percent-only');
+    const full = buildShareCardModel(inputs, report, 'with-rubles');
+    if (full.mode !== 'with-rubles') throw new Error('Wrong card mode');
+    expect(full.monthlyDiscountDrainFormatted).toContain('₽');
+    expect(full.twelveCohortPotentialFormatted).toContain('₽');
+  });
+
+  it('uses normalized retention per 100 and keeps the share card percentage units consistent', () => {
+    const inputs = createInitialScenario('salon');
+    inputs.newClients = 25;
+    expect(buildShareCardModel(inputs, calculateReport(inputs), 'percent-only')).toMatchObject({
+      discountPct: 15, marginPct: 35, lossSharePct: 43, requiredLiftPct: 75, minRetainedOf100: 76,
+    });
+    inputs.marginRate = 0.2;
+    inputs.discountRate = 0.09;
+    inputs.repeatRate = 0;
+    inputs.assumptions.giftCost = 0;
+    expect(buildShareCardModel(inputs, calculateReport(inputs), 'percent-only').minRetainedOf100).toBe(55);
+  });
+
+  it.each(niches)('exports %s assumptions, both horizons, the weekly plan, links and all messages', (id) => {
+    const inputs = createInitialScenario(id);
+    inputs.assumptions.fixedCostsMonthly = 78200;
+    const report = calculateReport(inputs);
+    const kit = generateActionKit(inputs, report);
+    const md = buildMarkdownReport(inputs, report, kit);
+    expect(md).toContain(getPreset(id).name);
+    expect(md).toContain('Первая когорта | 12 когорт');
+    expect(md).toContain('78\u00a0200\u00a0₽');
+    expect(md).toContain('один раз');
+    expect(md).not.toMatch(/undefined|Infinity|NaN|\[object Object\]|[{}]|руб\./);
+    for (const day of kit.days) expect(md).toContain(day.detail);
+    for (const script of kit.scripts) {
+      expect(md).toContain(script.text);
+      expect(md).toContain(STUDIO_MECHANICS[script.mechanicSlug].url);
+    }
+  });
+});

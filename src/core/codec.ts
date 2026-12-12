@@ -1,0 +1,113 @@
+import { createInitialScenario, NICHE_PRESETS } from '../content/presets';
+import {
+  LEVER_ORDER, PARAM_BOUNDS, type ChallengePayload, type DecodedHash,
+  type ScenarioAssumptions, type ScenarioInputs,
+} from '../contracts';
+import { sanitizeScenario } from './validation';
+
+const mainFields = {
+  newClients: 'n', avgCheck: 'p', marginRate: 'm', repeatRate: 'r', dormantBase: 'D', discountRate: 'd',
+} as const;
+const assumptionFields = {
+  discountShare: 'q', proportionalCostShare: 's', giftCost: 'g', giftPerceivedValue: 'v', retentionShare: 't',
+  welcomeDeltaRepeat: 'w', welcomeCostPerClient: 'wc', upsellAttachRate: 'a', upsellNetContribution: 'u',
+  reactivationRate: 'z', reactivationCostPerContact: 'e', referralRate: 'f', referralCostPerClient: 'j',
+  fixedCostsMonthly: 'k',
+} as const satisfies Record<keyof ScenarioAssumptions, string>;
+const fields = { ...mainFields, ...assumptionFields } satisfies Record<keyof typeof PARAM_BOUNDS, string>;
+type Field = keyof typeof fields;
+const fieldNames = Object.keys(fields) as Field[];
+const scenarioKeys = new Set(['niche', ...Object.values(fields), 'l']);
+const challengeKeys = new Set(['niche', 'd', 'm', 'p', 'g']);
+
+function isAssumption(key: Field): key is keyof ScenarioAssumptions {
+  return Object.hasOwn(assumptionFields, key);
+}
+
+// Shift the decimal point in the wire representation, so 0.29 becomes 29 and
+// ratios with more precision (including the 1 − m cap) also round-trip exactly.
+function shiftExponent(text: string, shift: number): string {
+  const [mantissa, exponent = '0'] = text.toLowerCase().split('e');
+  return `${mantissa}e${Number(exponent) + shift}`;
+}
+
+function percent(value: number): string {
+  const exact = shiftExponent(String(value), 2);
+  const compact = String(Number(exact));
+  return Number(shiftExponent(compact, -2)) === value ? compact : exact;
+}
+
+export function encodeScenarioHash(inputs: ScenarioInputs): string {
+  const clean = sanitizeScenario(inputs);
+  const defaults = createInitialScenario(clean.niche);
+  const params = new URLSearchParams({ niche: clean.niche });
+  for (const key of fieldNames) {
+    const value = isAssumption(key) ? clean.assumptions[key] : clean[key];
+    const initial = isAssumption(key) ? defaults.assumptions[key] : defaults[key];
+    if (value === null || value === initial) continue;
+    params.set(fields[key], PARAM_BOUNDS[key].max <= 1 ? percent(value) : String(value));
+  }
+  const mask = LEVER_ORDER.reduce((bits, id, index) => clean.enabledLevers[id] ? bits | (1 << index) : bits, 0);
+  params.set('l', String(mask));
+  return '#v1?' + params.toString();
+}
+
+export function encodeChallengeHash(payload: ChallengePayload): string {
+  // Explicit allowlist, even if a caller passes an object with extra private fields.
+  const params = new URLSearchParams({
+    niche: payload.niche, d: percent(payload.discountRate), m: percent(payload.marginRate),
+    p: String(payload.avgCheck), g: String(payload.giftCost),
+  });
+  return '#challenge?' + params.toString();
+}
+
+function invalid(reason: string): DecodedHash {
+  return { kind: 'invalid', warning: reason + ' Открыт исходный пример расчёта.' };
+}
+
+const decimal = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+export function decodeHash(rawHash: string): DecodedHash {
+  if (!rawHash || rawHash === '#') return { kind: 'empty' };
+  if (typeof rawHash !== 'string' || rawHash.length > 1024) return invalid('Ссылка слишком длинная.');
+  const match = /^#(v1|challenge)\?([^?#]+)$/.exec(rawHash);
+  if (!match) return invalid('Ссылка повреждена или устарела.');
+  const challenge = match[1] === 'challenge';
+  const params = new URLSearchParams(match[2]);
+  const allowed = challenge ? challengeKeys : scenarioKeys;
+  const seen = new Set<string>();
+  for (const key of params.keys()) {
+    if (!allowed.has(key) || seen.has(key)) return invalid('В ссылке есть лишние или повторяющиеся параметры.');
+    seen.add(key);
+  }
+  const niche = NICHE_PRESETS.find((item) => item.id === params.get('niche'));
+  if (!niche) return invalid('Не удалось определить нишу.');
+  if (challenge && seen.size !== challengeKeys.size) return invalid('В вопросе не хватает данных.');
+
+  const inputs = createInitialScenario(niche.id);
+  let adjusted = false;
+  for (const key of fieldNames) {
+    const raw = params.get(fields[key]);
+    if (raw === null) continue;
+    if (!decimal.test(raw)) return invalid('Не удалось прочитать число в ссылке.');
+    const { min, max } = PARAM_BOUNDS[key];
+    const value = Number(max <= 1 ? shiftExponent(raw, -2) : raw);
+    if (!Number.isFinite(value)) return invalid('Число в ссылке слишком велико.');
+    if (value < min || value > max) adjusted = true;
+    if (isAssumption(key)) inputs.assumptions[key] = value;
+    else inputs[key] = value;
+  }
+  const mask = params.get('l');
+  if (mask !== null) {
+    if (!/^\d+$/.test(mask) || Number(mask) >= 1 << LEVER_ORDER.length) return invalid('Неверно выбраны рычаги роста.');
+    LEVER_ORDER.forEach((id, index) => { inputs.enabledLevers[id] = Boolean(Number(mask) & (1 << index)); });
+  }
+  const clean = sanitizeScenario(inputs);
+  if (clean.assumptions.proportionalCostShare !== inputs.assumptions.proportionalCostShare) adjusted = true;
+  const warning = adjusted ? 'Часть значений вышла за пределы расчёта. Применены ближайшие допустимые значения.' : null;
+  if (challenge) {
+    const { niche, discountRate, marginRate, avgCheck, assumptions: { giftCost } } = clean;
+    return { kind: 'challenge', challenge: { niche, discountRate, marginRate, avgCheck, giftCost }, warning };
+  }
+  return { kind: 'scenario', inputs: clean, warning };
+}
