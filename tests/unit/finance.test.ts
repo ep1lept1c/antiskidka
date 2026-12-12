@@ -205,6 +205,69 @@ describe('Cohorts and opportunities', () => {
     expect(zeroRetReport.levers.upsell.incrementalIfEnabledTwelve).toBe(0);
   });
 
+  it('resolves Pass 2 boundary precision, negative-denominator upper bound, and disabled gift aggregate impact (P1-A, P1-C, P1-D)', () => {
+    // P1-A1: #v1?niche=salon&m=14.2&d=14.1&r=0&g=422&t=75 -> exact 75% threshold
+    const edgeThreshold = salon();
+    edgeThreshold.marginRate = 0.142;
+    edgeThreshold.discountRate = 0.141;
+    edgeThreshold.repeatRate = 0;
+    edgeThreshold.assumptions.giftCost = 422;
+    edgeThreshold.assumptions.retentionShare = 0.75;
+    const edgeReport = calculateReport(edgeThreshold);
+    expect(edgeReport.retention.minRetainedClients).toBe(75);
+    expect(edgeReport.retention.deltaAtCurrentRetention).toBe(0);
+
+    // P1-A2: #v1?niche=salon&m=34&d=20&s=15 -> exact 100% lift triggers capacityWarning
+    const exact100 = salon();
+    exact100.marginRate = 0.34;
+    exact100.discountRate = 0.2;
+    exact100.assumptions.proportionalCostShare = 0.15;
+    const exact100Report = calculateReport(exact100);
+    expect(exact100Report.perVisit.requiredVolumeLift).toBe(1);
+    expect(exact100Report.capacityWarning).toBe(true);
+
+    // P1-A3: #v1?niche=salon&m=20&p=2500&r=94&w=8&wc=30&d=0&a=0&f=0&D=0 -> zero welcome gain, no positive top lever
+    const zeroWelcome = salon();
+    zeroWelcome.marginRate = 0.2;
+    zeroWelcome.avgCheck = 2500;
+    zeroWelcome.repeatRate = 0.94;
+    zeroWelcome.discountRate = 0;
+    zeroWelcome.dormantBase = 0;
+    zeroWelcome.assumptions.welcomeDeltaRepeat = 0.08;
+    zeroWelcome.assumptions.welcomeCostPerClient = 30;
+    zeroWelcome.assumptions.upsellAttachRate = 0;
+    zeroWelcome.assumptions.referralRate = 0;
+    const zeroWelcomeReport = calculateReport(zeroWelcome);
+    expect(zeroWelcomeReport.levers.welcome.standaloneTwelveCohortDelta).toBe(0);
+    expect(zeroWelcomeReport.topOpportunityId).toBeNull();
+
+    // P1-C: #v1?niche=salon&p=2000&m=20&d=40&r=0&g=1000&t=50 -> negative denominator with upper bound 2/3
+    const negUpper = { ...salon(), avgCheck: 2000, marginRate: 0.2, discountRate: 0.4, repeatRate: 0 };
+    negUpper.assumptions.giftCost = 1000;
+    negUpper.assumptions.retentionShare = 0.5;
+    const negUpperReport = calculateReport(negUpper);
+    expect(negUpperReport.retention.impossibleToBreakEven).toBe(false);
+    expect(negUpperReport.retention.alwaysProfitable).toBe(false);
+    expect(negUpperReport.retention.reducesLossOnly).toBe(true);
+    expect(negUpperReport.retention.maxRetentionRatio).toBeCloseTo(2 / 3, 9);
+    expect(negUpperReport.retention.deltaAtCurrentRetention).toBe(10000);
+
+    // P1-D: #v1?niche=salon&t=76&l=30 -> disabled gift incremental impact matches actual total delta (-43,776)
+    const giftOff = salon();
+    giftOff.assumptions.retentionShare = 0.76;
+    enableMask(giftOff, 30);
+    const reportOff = calculateReport(giftOff);
+    const giftOn = salon();
+    giftOn.assumptions.retentionShare = 0.76;
+    enableMask(giftOn, 31);
+    const reportOn = calculateReport(giftOn);
+    expect(reportOff.levers.gift.standaloneTwelveCohortDelta).toBe(7200);
+    expect(reportOff.levers.gift.incrementalIfEnabledTwelve).toBe(
+      reportOn.totalTwelveCohortDelta - reportOff.totalTwelveCohortDelta,
+    );
+    expect(reportOff.levers.gift.incrementalIfEnabledTwelve).toBe(-43776);
+  });
+
   it('handles the retention endpoints, a prohibitive gift and a nonpositive denominator', () => {
     const inputs = salon();
     inputs.assumptions.giftCost = 450;

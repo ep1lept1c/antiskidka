@@ -12,13 +12,46 @@ import {
   type ScenarioInputs,
   type ShareCardModel,
 } from '../contracts';
+import { ceilTolerant } from './finance';
 import { formatInt, formatPct, formatRub, ruPlural } from './format';
 import { clampNumber } from './validation';
 
-function formatExactPct(fraction: number): string {
-  const scaled = Number((fraction * 100).toPrecision(12));
-  const decimals = Math.abs(scaled - Math.round(scaled)) > 1e-6 ? 1 : 0;
-  return formatPct(fraction, { decimals });
+/**
+ * Formats a fraction as percentage while preserving real precision up to 2 decimal places
+ * (e.g., 0.15 -> "15 %", 0.146 -> "14,6 %", 0.1496 -> "14,96 %").
+ */
+export function formatExactPct(fraction: number): string {
+  const pct = Number((fraction * 100).toPrecision(12));
+  if (Math.abs(pct - Math.round(pct)) <= 1e-6) {
+    return formatPct(fraction, { decimals: 0 });
+  }
+  const tenths = pct * 10;
+  if (Math.abs(tenths - Math.round(tenths)) <= 1e-5) {
+    return formatPct(fraction, { decimals: 1 });
+  }
+  return formatPct(fraction, { decimals: 2 });
+}
+
+/**
+ * Converts a finite nonnegative JS number into an exact decimal rational num / 10^scale
+ * via its shortest decimal representation, avoiding binary floating-point rounding drift.
+ */
+function toExactDecimal(value: number): { num: bigint; scale: number } {
+  const s = Number(value.toPrecision(12)).toString().toLowerCase();
+  const [coeff = '0', expPart] = s.split('e');
+  const exp = expPart ? parseInt(expPart, 10) : 0;
+  const dotIdx = coeff.indexOf('.');
+  const digits = dotIdx === -1 ? coeff : coeff.slice(0, dotIdx) + coeff.slice(dotIdx + 1);
+  const fracDigits = dotIdx === -1 ? 0 : coeff.length - dotIdx - 1;
+  const totalShift = exp - fracDigits;
+  if (totalShift >= 0) {
+    return { num: BigInt(digits) * 10n ** BigInt(totalShift), scale: 0 };
+  }
+  return { num: BigInt(digits), scale: -totalShift };
+}
+
+function ceilDivBigInt(num: bigint, den: bigint): bigint {
+  return (num + den - 1n) / den;
 }
 
 interface Experiment {
@@ -34,7 +67,18 @@ function experimentFor(focus: LeverId, report: FinancialReport, privateSafe = fa
   const preset = getPreset(niche);
   switch (focus) {
     case 'gift': {
-      const { minRetainedClients, discountedClientsCount } = report.retention;
+      const { minRetainedClients, discountedClientsCount, expectedAffectedClients, thresholdRatio } =
+        report.retention;
+      const isIntegerCohort =
+        discountedClientsCount > 0 &&
+        Math.abs(expectedAffectedClients - discountedClientsCount) <= 1e-6;
+      const checkText = privateSafe
+        ? 'Сравните долю оплат в тестовой и контрольной группах с порогом удержания из расчёта.'
+        : isIntegerCohort && minRetainedClients !== null
+          ? `Порог в расчёте\u00A0— сохранить ${formatInt(minRetainedClients)} из ${formatInt(discountedClientsCount)} клиентов по акции. Сравните доли оплат в обеих группах.`
+          : thresholdRatio !== null && thresholdRatio <= 1
+            ? `Порог в расчёте\u00A0— удержать не менее ${formatInt(ceilTolerant(100 * thresholdRatio))}\u00A0% клиентов по акции. Сравните доли оплат в обеих группах.`
+            : 'Соберите данные об отказах перед расширением теста.';
       return {
         audience: 'новые клиенты, которым обычно предлагают акцию',
         preparation: privateSafe
@@ -43,11 +87,7 @@ function experimentFor(focus: LeverId, report: FinancialReport, privateSafe = fa
         trial:
           'В тестовой группе назовите полную цену и предложите подарок по скрипту. В контрольной оставьте прежнюю акцию.',
         measure: 'оплаченные первые визиты, отказы и расходы на выданные подарки',
-        check: privateSafe
-          ? 'Сравните долю оплат в тестовой и контрольной группах с порогом удержания из расчёта.'
-          : minRetainedClients === null
-            ? 'Соберите данные об отказах перед расширением теста.'
-            : `Порог в расчёте\u00A0— сохранить ${formatInt(minRetainedClients)} из ${formatInt(discountedClientsCount)} клиентов по акции. Сравните доли оплат в обеих группах.`,
+        check: checkText,
       };
     }
     case 'welcome':
@@ -154,12 +194,27 @@ export function buildChallengeQuestion(payload: ChallengePayload): ChallengeQues
   const marginRate = read('marginRate');
   const avgCheck = read('avgCheck');
   const giftCost = read('giftCost');
+
+  // Exact BigInt decimal rational math eliminates binary floating-point ceiling errors (P1-A)
+  const dDec = toExactDecimal(discountRate);
+  const mDec = toExactDecimal(marginRate);
+  const commonScale = Math.max(dDec.scale, mDec.scale);
+  const dNum = dDec.num * 10n ** BigInt(commonScale - dDec.scale);
+  const mNum = mDec.num * 10n ** BigInt(commonScale - mDec.scale);
+  const diffNum = mNum - dNum;
+
   const loss = discountRate / marginRate;
-  const diff = marginRate - discountRate;
-  const lift = diff > 1e-12 ? discountRate / diff : null;
-  const recoverAtFullPrice = lift === null || 100 * (1 + lift) > Number.MAX_SAFE_INTEGER;
-  const target = recoverAtFullPrice ? 100 * loss : 100 * (1 + lift);
-  const correctVisits = Math.ceil(Number(target.toPrecision(14)));
+  const exactVisitsBig =
+    diffNum > 0n
+      ? ceilDivBigInt(100n * mNum, diffNum)
+      : ceilDivBigInt(100n * dNum, mNum);
+  const recoverAtFullPrice =
+    diffNum <= 0n || exactVisitsBig > BigInt(Number.MAX_SAFE_INTEGER);
+  const correctVisits = recoverAtFullPrice
+    ? Number(ceilDivBigInt(100n * dNum, mNum))
+    : Number(exactVisitsBig);
+  const lift = diffNum > 0n ? Number(dNum) / Number(diffNum) : null;
+
   const visits = `${formatInt(correctVisits)} ${ruPlural(correctVisits, 'визит', 'визита', 'визитов')}`;
   const setup = `Маржинальность ${formatExactPct(marginRate)}, скидка ${formatExactPct(discountRate)}. Расходы на визит прежние.`;
   const prompt = recoverAtFullPrice
@@ -174,7 +229,7 @@ export function buildChallengeQuestion(payload: ChallengePayload): ChallengeQues
     options: challengeOptions(correctVisits, discountRate, loss),
     correctVisits,
     lossSharePct: Math.round(100 * loss),
-    extraVisitsPct: Math.round(100 * (recoverAtFullPrice ? loss : lift)),
+    extraVisitsPct: Math.round(100 * (recoverAtFullPrice || lift === null ? loss : lift)),
     revealText,
   };
 }
@@ -204,7 +259,7 @@ export function buildShareCardModel(
       perVisit.requiredVolumeLift === null ? null : Math.round(perVisit.requiredVolumeLift * 100),
     minRetainedOf100:
       threshold !== null && threshold <= 1
-        ? Math.ceil(Number((100 * threshold).toPrecision(14)))
+        ? ceilTolerant(100 * threshold, 1e-9)
         : null,
     topLeverTitle: topOpportunityId
       ? report.levers[topOpportunityId].title

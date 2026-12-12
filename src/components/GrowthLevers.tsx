@@ -58,7 +58,9 @@ export function GrowthLevers({ report, horizon, onToggleLever }: GrowthLeversPro
                 <span
                   className={`lever-card__delta ${
                     !isActive
-                      ? 'lever-card__delta--muted'
+                      ? lever.isApplicable && ifEnabled < 0
+                        ? 'val-loss'
+                        : 'lever-card__delta--muted'
                       : delta >= 0
                         ? 'val-accent'
                         : 'val-loss'

@@ -10,7 +10,8 @@ function wrapLines(
   maxWidth: number,
   maxLines: number,
 ): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
+  // Split ONLY on breakable whitespace so NBSP (\u00A0) stays glued before em dashes (P2.16)
+  const words = text.split(/[ \t\r\n]+/).filter(Boolean);
   const lines: string[] = [];
   let current = '';
 

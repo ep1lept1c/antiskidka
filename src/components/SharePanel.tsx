@@ -19,6 +19,7 @@ import {
   shareOrDownloadPng,
 } from '../export/share';
 import { renderShareCardDataUrlAndBlob } from '../export/shareCard';
+import { SegmentedRadioGroup } from './SegmentedRadioGroup';
 
 interface SharePanelProps {
   inputs: ScenarioInputs;
@@ -247,31 +248,16 @@ export function SharePanel({
               <p className="share-group__label" id="share-type-label">
                 Формат пересылки
               </p>
-              <div
-                className="horizon-switch"
-                role="radiogroup"
-                aria-labelledby="share-type-label"
+              <SegmentedRadioGroup
+                ariaLabelledBy="share-type-label"
                 style={{ marginBottom: 0 }}
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={shareType === 'challenge'}
-                  className={`seg-btn${shareType === 'challenge' ? ' seg-btn--active' : ''}`}
-                  onClick={() => setShareType('challenge')}
-                >
-                  Проверь интуицию друга
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={shareType === 'xray'}
-                  className={`seg-btn${shareType === 'xray' ? ' seg-btn--active' : ''}`}
-                  onClick={() => setShareType('xray')}
-                >
-                  Мой рентген (ссылка с расчётом)
-                </button>
-              </div>
+                value={shareType}
+                onChange={setShareType}
+                options={[
+                  { value: 'challenge', label: 'Проверь интуицию друга' },
+                  { value: 'xray', label: 'Мой рентген (ссылка с расчётом)' },
+                ]}
+              />
 
               {shareType === 'challenge' ? (
                 <div style={{ marginTop: 14 }}>
@@ -323,31 +309,16 @@ export function SharePanel({
               <p className="share-group__label" id="privacy-mode-label">
                 Приватность PNG-карточки
               </p>
-              <div
-                className="horizon-switch"
-                role="radiogroup"
-                aria-labelledby="privacy-mode-label"
+              <SegmentedRadioGroup
+                ariaLabelledBy="privacy-mode-label"
                 style={{ marginBottom: 0 }}
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={privacyMode === 'percent-only'}
-                  className={`seg-btn${privacyMode === 'percent-only' ? ' seg-btn--active' : ''}`}
-                  onClick={() => setPrivacyMode('percent-only')}
-                >
-                  Только проценты (приватно)
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={privacyMode === 'with-rubles'}
-                  className={`seg-btn${privacyMode === 'with-rubles' ? ' seg-btn--active' : ''}`}
-                  onClick={() => setPrivacyMode('with-rubles')}
-                >
-                  С суммами в ₽
-                </button>
-              </div>
+                value={privacyMode}
+                onChange={setPrivacyMode}
+                options={[
+                  { value: 'percent-only', label: 'Только проценты (приватно)' },
+                  { value: 'with-rubles', label: 'С суммами в ₽' },
+                ]}
+              />
             </div>
 
             <div className="share-buttons">

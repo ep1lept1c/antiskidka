@@ -13,15 +13,24 @@ import { formatInt, formatPct, formatRub, safeDiv } from './format';
 import { sanitizeScenario } from './validation';
 
 function zeroTol(scale: number): number {
-  return Math.max(1e-9, Math.abs(scale) * 1e-12);
+  return Math.max(1e-9, Math.abs(scale) * 1e-11);
 }
 
 function snapZero(value: number, scale: number): number {
   return Math.abs(value) <= zeroTol(scale) ? 0 : value;
 }
 
-function snapNearOne(value: number): number {
-  return Math.abs(value - 1) <= 1e-12 ? 1 : value;
+function snapNearOne(value: number, tol = 1e-9): number {
+  return Math.abs(value - 1) <= tol ? 1 : value;
+}
+
+export function ceilTolerant(value: number, tol = 1e-9): number {
+  if (!Number.isFinite(value)) return value;
+  const nearest = Math.round(value);
+  if (Math.abs(value - nearest) <= tol * Math.max(1, Math.abs(nearest))) {
+    return nearest;
+  }
+  return Math.ceil(value);
 }
 
 function perVisitMetrics(inputs: ScenarioInputs): PerVisitMetrics {
@@ -37,6 +46,22 @@ function perVisitMetrics(inputs: ScenarioInputs): PerVisitMetrics {
   const giftContribution = snapZero(fullContribution - giftCost, Math.max(fullContribution, giftCost));
   const giftDiff = snapZero(giftCost - discountLoss, Math.max(fullContribution, giftCost, discountLoss));
 
+  const rawLift =
+    discountLoss === 0
+      ? 0
+      : discountedContribution > 0
+        ? safeDiv(discountLoss, discountedContribution)
+        : null;
+  const requiredVolumeLift = rawLift === null ? null : snapNearOne(rawLift);
+
+  const rawGiftLift =
+    giftCost === 0
+      ? 0
+      : giftContribution > 0
+        ? safeDiv(giftCost, giftContribution)
+        : null;
+  const giftRequiredVolumeLift = rawGiftLift === null ? null : snapNearOne(rawGiftLift);
+
   return {
     fullContribution,
     discountLoss,
@@ -44,11 +69,9 @@ function perVisitMetrics(inputs: ScenarioInputs): PerVisitMetrics {
     giftContribution,
     effectiveProportionalShare: proportionalCostShare,
     lossShare: safeDiv(discountLoss, fullContribution),
-    requiredVolumeLift:
-      discountLoss === 0 ? 0 : discountedContribution > 0 ? safeDiv(discountLoss, discountedContribution) : null,
+    requiredVolumeLift,
     giftLossShare: safeDiv(giftCost, fullContribution),
-    giftRequiredVolumeLift:
-      giftCost === 0 ? 0 : giftContribution > 0 ? safeDiv(giftCost, giftContribution) : null,
+    giftRequiredVolumeLift,
     discountMakesLoss: discountedContribution <= 0,
     discountBreaksEvenZero: discountedContribution === 0,
     giftMoreExpensiveThanDiscount: giftDiff > 0,
@@ -64,42 +87,87 @@ function analyzeRetention(inputs: ScenarioInputs, visit: PerVisitMetrics): Reten
   } = inputs;
   const hasDiscount = discountRate > 0 && discountShare > 0 && newClients > 0;
   const repeat = repeatRate * visit.fullContribution;
-  const scale = Math.max(visit.fullContribution, Math.abs(visit.discountedContribution), Math.abs(visit.giftContribution), 1);
+  const scale = Math.max(
+    visit.fullContribution,
+    Math.abs(visit.discountedContribution),
+    Math.abs(visit.giftContribution),
+    1,
+  );
   const before = snapZero(visit.discountedContribution + repeat, scale);
   const after = snapZero(visit.giftContribution + repeat, scale);
 
   const rawAffected = hasDiscount ? newClients * discountShare : 0;
   const affected = rawAffected === 0 ? 0 : Number(rawAffected.toPrecision(14));
   const count = Math.round(affected);
+  const deltaScale = Math.max(1, affected * scale);
   const delta = (share: number) =>
-    hasDiscount ? snapZero(affected * (share * after - before), Math.max(1, affected * scale)) : 0;
-
-  const deltaAt0 = delta(0);
-  const deltaAt1 = delta(1);
+    hasDiscount ? snapZero(affected * (share * after - before), deltaScale) : 0;
 
   let thresholdRatio: number | null = null;
-  if (hasDiscount && after > 0) {
-    const raw = safeDiv(before, after);
-    if (raw !== null) {
-      const snapped = snapNearOne(snapZero(raw, 1));
-      thresholdRatio = Math.max(0, snapped);
+  let maxRetentionRatio: number | null = null;
+  let reducesLossOnly = false;
+  let alwaysProfitable = false;
+  let impossibleToBreakEven = false;
+
+  if (hasDiscount) {
+    if (after > 0) {
+      // Inequality: t * after >= before  <=>  t >= before / after
+      if (before <= 0) {
+        thresholdRatio = 0;
+        alwaysProfitable = true;
+      } else {
+        const diff = snapZero(before - after, scale);
+        const raw = diff === 0 ? 1 : safeDiv(before, after);
+        if (raw !== null) {
+          const snapped = snapNearOne(snapZero(raw, 1));
+          thresholdRatio = Math.max(0, snapped);
+          if (thresholdRatio > 1) {
+            impossibleToBreakEven = true;
+          }
+        }
+      }
+    } else if (after === 0) {
+      // Inequality: 0 >= before  <=>  before <= 0
+      if (before < 0) {
+        reducesLossOnly = true;
+        alwaysProfitable = true;
+      } else if (before > 0) {
+        impossibleToBreakEven = true;
+      }
+    } else {
+      // Negative denominator (after < 0): t * after >= before  <=>  t <= before / after
+      if (before >= 0) {
+        impossibleToBreakEven = true;
+      } else {
+        const diff = snapZero(before - after, scale);
+        if (diff <= 0) {
+          // before <= after < 0 => t <= before/after >= 1, holds across [0, 1]
+          reducesLossOnly = true;
+          alwaysProfitable = diff < 0;
+          maxRetentionRatio = 1;
+        } else {
+          // after < before < 0 => t <= before / after in (0, 1); gift is worse per visit,
+          // so delta >= 0 holds only at retention <= maxRetentionRatio via loss reduction.
+          const upper = safeDiv(before, after);
+          reducesLossOnly = true;
+          maxRetentionRatio = upper !== null ? Math.min(1, Math.max(0, snapNearOne(upper))) : null;
+        }
+      }
     }
   }
 
-  const reducesLossOnly =
-    hasDiscount && after <= 0 && before < 0 && after > before && deltaAt1 > 0 && deltaAt0 >= 0;
-
-  const alwaysProfitable =
-    hasDiscount &&
-    (thresholdRatio === 0 || reducesLossOnly || (after <= 0 && deltaAt0 >= 0 && deltaAt1 >= 0 && (deltaAt0 > 0 || deltaAt1 > 0)));
-
-  const impossibleToBreakEven =
-    hasDiscount && !alwaysProfitable && (thresholdRatio === null || thresholdRatio > 1);
-
-  const min =
-    thresholdRatio !== null && thresholdRatio <= 1 && count > 0
-      ? Math.min(count, Math.ceil(Number((count * thresholdRatio).toPrecision(14))))
-      : null;
+  let min: number | null = null;
+  if (thresholdRatio !== null && thresholdRatio <= 1 && count > 0) {
+    let candidate = Math.min(count, Math.max(0, ceilTolerant(count * thresholdRatio, 1e-9)));
+    // Reconcile boundary integer directly against tolerant contribution delta (P1-A)
+    while (candidate > 0 && delta((candidate - 1) / count) >= 0) {
+      candidate -= 1;
+    }
+    while (candidate < count && delta(candidate / count) < 0) {
+      candidate += 1;
+    }
+    min = candidate;
+  }
 
   const points =
     min === null || count === 0 ? [] : [...new Set([min - 1, min, count])].filter((n) => n >= 0);
@@ -109,6 +177,7 @@ function analyzeRetention(inputs: ScenarioInputs, visit: PerVisitMetrics): Reten
     expectedAffectedClients: affected,
     expectedRetainedClients: hasDiscount ? Number((affected * retentionShare).toPrecision(14)) : 0,
     thresholdRatio,
+    maxRetentionRatio,
     minRetainedClients: min,
     maxAcceptableDropClients: min === null ? null : count - min,
     currentRetainedClients: count > 0 ? Math.round(count * retentionShare) : 0,
@@ -128,13 +197,43 @@ function buildLevers(
   inputs: ScenarioInputs,
   contribution: number,
   effectiveClients: number,
+  effectiveIfGiftOn: number,
   giftDelta: number,
+  revenueScale: number,
 ): Record<LeverId, LeverImpact> {
-  const { newClients, discountRate, dormantBase, repeatRate, assumptions: a } = inputs;
+  const { newClients, discountRate, dormantBase, repeatRate, enabledLevers, assumptions: a } = inputs;
   const noClients = newClients === 0 ? 'Укажите число новых клиентов.' : null;
   const noDiscount =
     discountRate === 0 || a.discountShare === 0 ? 'Скидка сейчас не применяется.' : null;
-  const welcomeLift = Math.min(a.welcomeDeltaRepeat, 1 - repeatRate);
+  const welcomeLift = snapZero(Math.min(a.welcomeDeltaRepeat, Math.max(0, 1 - repeatRate)), 1);
+
+  const welcomeUnit = snapZero(
+    welcomeLift * contribution - a.welcomeCostPerClient,
+    Math.max(1, contribution, a.welcomeCostPerClient),
+  );
+  const upsellUnit = snapZero(
+    a.upsellAttachRate * a.upsellNetContribution,
+    Math.max(1, a.upsellNetContribution),
+  );
+  const referralUnit = snapZero(
+    a.referralRate * contribution - a.referralCostPerClient,
+    Math.max(1, contribution, a.referralCostPerClient),
+  );
+  const reactivationUnit = snapZero(
+    a.reactivationRate * contribution - a.reactivationCostPerContact,
+    Math.max(1, contribution, a.reactivationCostPerContact),
+  );
+
+  // True aggregate incremental impact of turning `gift` ON includes downstream cohort drop
+  // on already-enabled welcome/upsell/referral levers (P1-D).
+  const downstreamEnabledPerClient =
+    (enabledLevers.welcome ? welcomeUnit : 0) +
+    (enabledLevers.upsell ? upsellUnit : 0) +
+    (enabledLevers.referral ? referralUnit : 0);
+  const giftAggregateIfEnabledMonthly = snapZero(
+    giftDelta + (effectiveIfGiftOn - newClients) * downstreamEnabledPerClient,
+    Math.max(1, revenueScale),
+  );
 
   function lever(
     id: LeverId,
@@ -144,15 +243,20 @@ function buildLevers(
     assumptionSummary: string,
     effect: (clients: number) => number,
     disabledReason = noClients,
+    overrideIncrementalIfEnabled?: number,
   ): LeverImpact {
     const isOneTime = id === 'reactivation';
     const multiplier = isOneTime ? 1 : 12;
-    const enabled = inputs.enabledLevers[id];
+    const enabled = enabledLevers[id];
     const isApplicable = disabledReason === null;
-    const incrementalIfEnabledMonthly = isApplicable ? effect(effectiveClients) : 0;
-    const monthlyCohortDelta = enabled && isApplicable ? incrementalIfEnabledMonthly : 0;
+    const stepScale = Math.max(1, revenueScale, dormantBase * Math.max(1, contribution));
+    const activeMonthly = isApplicable ? snapZero(effect(effectiveClients), stepScale) : 0;
+    const monthlyCohortDelta = enabled && isApplicable ? activeMonthly : 0;
+    const incrementalIfEnabledMonthly = isApplicable
+      ? snapZero(overrideIncrementalIfEnabled ?? activeMonthly, stepScale)
+      : 0;
     // Standalone opportunity vs original baseline cohort (never summed across levers).
-    const standaloneMonthlyDelta = isApplicable ? effect(newClients) : 0;
+    const standaloneMonthlyDelta = isApplicable ? snapZero(effect(newClients), stepScale) : 0;
     return {
       id,
       title,
@@ -181,6 +285,7 @@ function buildLevers(
       `Подарок ${formatRub(a.giftCost)} · останутся ${formatPct(a.retentionShare)} клиентов по акции`,
       () => giftDelta,
       noClients ?? noDiscount,
+      giftAggregateIfEnabledMonthly,
     ),
     welcome: lever(
       'welcome',
@@ -188,7 +293,7 @@ function buildLevers(
       'Второй визит',
       'Предлагаем следующий шаг при первом знакомстве.',
       `Повтор с ${formatPct(repeatRate)} до ${formatPct(repeatRate + welcomeLift)} · ${formatRub(a.welcomeCostPerClient)} на клиента`,
-      (n) => n * (welcomeLift * contribution - a.welcomeCostPerClient),
+      (n) => n * welcomeUnit,
     ),
     upsell: lever(
       'upsell',
@@ -196,7 +301,7 @@ function buildLevers(
       'Дополнение к заказу',
       'Предлагаем одну подходящую услугу на выбор.',
       `Дополнительных покупок ${formatPct(a.upsellAttachRate)} · доход с дополнения ${formatRub(a.upsellNetContribution)}`,
-      (n) => n * a.upsellAttachRate * a.upsellNetContribution,
+      (n) => n * upsellUnit,
     ),
     referral: lever(
       'referral',
@@ -204,7 +309,7 @@ function buildLevers(
       'Рекомендации клиентов',
       'Даём повод переслать приглашение знакомым.',
       `Доп. оплат по рекомендации на 100 клиентов\u00A0— ${formatInt(a.referralRate * 100)} · расходы ${formatRub(a.referralCostPerClient)} на клиента`,
-      (n) => n * (a.referralRate * contribution - a.referralCostPerClient),
+      (n) => n * referralUnit,
     ),
     reactivation: lever(
       'reactivation',
@@ -212,7 +317,7 @@ function buildLevers(
       'Возврат спящих клиентов',
       'Один раз обращаемся к тем, кто давно не приходил.',
       `База ${formatInt(dormantBase)} · доп. оплат ${formatPct(a.reactivationRate, { decimals: 1 })} · контакт ${formatRub(a.reactivationCostPerContact)}`,
-      () => dormantBase * (a.reactivationRate * contribution - a.reactivationCostPerContact),
+      () => dormantBase * reactivationUnit,
       dormantBase === 0 ? 'Укажите размер спящей базы.' : null,
     ),
   };
@@ -234,16 +339,19 @@ export function calculateReport(rawInputs: ScenarioInputs): FinancialReport {
   const estimatedMonthlyRevenue =
     newClients * ((1 + repeatRate) * avgCheck - a.discountShare * avgCheck * discountRate);
   const monthlyDiscountDrain = newClients * a.discountShare * perVisit.discountLoss;
-  const effectiveCohortClients =
-    enabledLevers.gift && discountRate > 0 && a.discountShare > 0
-      ? newClients * (1 - a.discountShare + a.discountShare * a.retentionShare)
-      : newClients;
+  const hasPromo = discountRate > 0 && a.discountShare > 0;
+  const effectiveIfGiftOn = hasPromo
+    ? newClients * (1 - a.discountShare + a.discountShare * a.retentionShare)
+    : newClients;
+  const effectiveCohortClients = enabledLevers.gift && hasPromo ? effectiveIfGiftOn : newClients;
 
   const levers = buildLevers(
     inputs,
     perVisit.fullContribution,
     effectiveCohortClients,
+    effectiveIfGiftOn,
     retention.deltaAtCurrentRetention,
+    revenueScale,
   );
 
   let totalFirstCohortDelta = 0;
@@ -316,6 +424,7 @@ export function calculateReport(rawInputs: ScenarioInputs): FinancialReport {
           },
     rankedOpportunities,
     topOpportunityId,
-    capacityWarning: perVisit.requiredVolumeLift === null || perVisit.requiredVolumeLift >= 1,
+    capacityWarning:
+      perVisit.requiredVolumeLift === null || perVisit.requiredVolumeLift >= 1 - 1e-9,
   };
 }

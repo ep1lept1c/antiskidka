@@ -43,7 +43,12 @@ export function sanitizeScenario(inputs: ScenarioInputs): ScenarioInputs {
   ) {
     assumptions.selectedRewriteId = requestedRewrite;
   } else {
-    assumptions.selectedRewriteId = preset.rewrites[0]?.id ?? null;
+    const inferred = preset.rewrites.find(
+      (item) =>
+        item.giftCost === assumptions.giftCost &&
+        item.perceivedValue === assumptions.giftPerceivedValue,
+    );
+    assumptions.selectedRewriteId = inferred?.id ?? preset.rewrites[0]?.id ?? null;
   }
 
   for (const id of LEVER_ORDER) {

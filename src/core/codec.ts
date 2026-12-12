@@ -142,6 +142,9 @@ export function decodeHash(rawHash: string): DecodedHash {
       return invalid('В ссылке указан неизвестный вариант подарка.');
     }
     inputs.assumptions.selectedRewriteId = rw;
+  } else if (!challenge && (params.has('g') || params.has('v'))) {
+    // Allow legacy #v1?...&g=180&v=700 links without rw to infer the matching offer cleanly.
+    inputs.assumptions.selectedRewriteId = null;
   }
 
   const mask = params.get('l');

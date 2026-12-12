@@ -2,6 +2,7 @@ import { STUDIO_MECHANICS } from '../content/mechanics';
 import { getPreset } from '../content/presets';
 import type { ActionKit, FinancialReport, ScenarioInputs } from '../contracts';
 import { generateActionKit } from '../core/actionKit';
+import { ceilTolerant } from '../core/finance';
 import { formatInt, formatPct, formatRub } from '../core/format';
 
 const change = (amount: number) => formatRub(amount, { signed: true });
@@ -80,29 +81,48 @@ export function buildMarkdownReport(
     '',
   ];
   const min = retention.minRetainedClients;
+  const isIntegerCohort =
+    retention.discountedClientsCount > 0 &&
+    Math.abs(retention.expectedAffectedClients - retention.discountedClientsCount) <= 1e-6;
   if (retention.expectedAffectedClients <= 0) {
     lines.push('В этой когорте нет клиентов по акции.');
   } else if (retention.reducesLossOnly) {
-    lines.push(
-      'Оба варианта убыточны на визите, но комплимент сокращает убыток по сравнению со скидкой.',
-    );
+    if (retention.maxRetentionRatio !== null && retention.maxRetentionRatio < 1) {
+      lines.push(
+        `Оба варианта убыточны на визите, причём подарок обходится дороже скидки: сокращение убытка достигается только при удержании не выше ${percent(retention.maxRetentionRatio)} за счёт снижения числа убыточных визитов.`,
+      );
+    } else {
+      lines.push(
+        'Оба варианта убыточны на визите, но комплимент сокращает убыток по сравнению со скидкой.',
+      );
+    }
     lines.push(
       '',
       `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`,
     );
   } else if (retention.alwaysProfitable) {
-    lines.push('Подарок выгоднее при любом удержании, поскольку скидка уже уводит визит в минус.');
+    lines.push(
+      visit.discountBreaksEvenZero
+        ? 'Подарок выгоднее при любом удержании, поскольку скидка уже обнуляет маржинальный доход с визита.'
+        : 'Подарок выгоднее при любом удержании, поскольку скидка уже уводит визит в минус.',
+    );
     lines.push(
       '',
       `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`,
     );
-  } else if (min === null) {
+  } else if (retention.impossibleToBreakEven) {
     lines.push('При такой себестоимости подарка нет достижимого порога удержания.');
     lines.push(
       '',
       `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`,
     );
-  } else {
+  } else if (retention.thresholdRatio === null) {
+    lines.push('Оба варианта дают одинаковый нулевой результат на визите.');
+    lines.push(
+      '',
+      `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`,
+    );
+  } else if (isIntegerCohort && min !== null) {
     lines.push(
       `Чтобы сохранить маржинальный доход с учётом повторного визита, достаточно удержать ${formatInt(min)} из ${formatInt(retention.discountedClientsCount)} клиентов по акции.`,
     );
@@ -110,7 +130,17 @@ export function buildMarkdownReport(
       '',
       `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`,
     );
+  } else {
+    lines.push(
+      `Чтобы сохранить маржинальный доход с учётом повторного визита, достаточно удержать не менее ${formatInt(ceilTolerant(100 * retention.thresholdRatio))}\u00A0% клиентов по акции (в среднем ${retention.expectedAffectedClients.toFixed(1).replace('.', ',')} клиентов за когорту).`,
+    );
+    lines.push(
+      '',
+      `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`,
+    );
   }
+  const reactivationIncluded =
+    report.levers.reactivation.enabled && report.levers.reactivation.isApplicable;
   lines.push(
     '',
     '## Эффект выбранных изменений',
@@ -125,7 +155,9 @@ export function buildMarkdownReport(
     `| **Изменение** | **${change(report.totalFirstCohortDelta)}** | **${change(report.totalTwelveCohortDelta)}** |`,
     `| **После изменений** | **${formatRub(report.projectedMonthlyContribution)}** | **${formatRub(report.projectedTwelveCohortContribution)}** |`,
     '',
-    'Кампания по спящей базе учтена один раз. Для остальных шагов после замены скидки учитывается доля оставшихся клиентов.',
+    reactivationIncluded
+      ? 'Кампания по спящей базе учтена один раз. Для остальных шагов после замены скидки учитывается доля оставшихся клиентов.'
+      : 'Кампания по спящей базе сейчас выключена (при включении она учитывается один раз). Для остальных шагов после замены скидки учитывается доля оставшихся клиентов.',
   );
   if (operatingProfit) {
     lines.push(

@@ -1,4 +1,6 @@
 import type { FinancialReport, ScenarioInputs } from '../contracts';
+import { formatExactPct } from '../core/actionKit';
+import { ceilTolerant } from '../core/finance';
 import { formatInt, formatRub, ruPlural } from '../core/format';
 
 interface RetentionTestProps {
@@ -23,23 +25,39 @@ export function RetentionTest({
   const totalDisc = retention.discountedClientsCount;
   const isIntegerCohort =
     totalDisc > 0 && Math.abs(retention.expectedAffectedClients - totalDisc) <= 1e-6;
-  const retentionPct = Math.round(inputs.assumptions.retentionShare * 100);
+  const retentionPctVal = Number((inputs.assumptions.retentionShare * 100).toFixed(2));
+  const retentionPctLabel = formatExactPct(inputs.assumptions.retentionShare);
+  const isWholeRetentionPct = Math.abs(retentionPctVal - Math.round(retentionPctVal)) <= 1e-6;
+
+  const exactExpectedRetained = retention.expectedRetainedClients;
+  const isCurrentRetainedExactInt =
+    Math.abs(exactExpectedRetained - Math.round(exactExpectedRetained)) <= 1e-6;
+  // Use discrete integer client slider ONLY when cohort AND current retained count are exact integers (P1-B)
+  const useDiscreteSlider = isIntegerCohort && totalDisc <= 500 && isCurrentRetainedExactInt;
 
   const renderHeadline = () => {
     if (!hasPromoFlow) {
       return 'Сейчас скидка не применяется к входящему потоку.';
     }
     if (retention.reducesLossOnly) {
+      if (retention.maxRetentionRatio !== null && retention.maxRetentionRatio < 1) {
+        return `Оба варианта убыточны, а подарок дороже скидки: убыток ниже только при удержании до ${formatExactPct(retention.maxRetentionRatio)}.`;
+      }
       return 'Оба варианта сейчас убыточны, но комплимент сокращает убыток с каждого визита.';
     }
     if (retention.alwaysProfitable) {
-      return 'Подарок выгоднее при любом удержании\u00A0— скидка уже уводит визит в\u00A0ноль или минус.';
+      return report.perVisit.discountBreaksEvenZero
+        ? 'Подарок выгоднее при любом удержании\u00A0— скидка уже обнуляет маржинальный доход с визита.'
+        : 'Подарок выгоднее при любом удержании\u00A0— скидка уже уводит визит в\u00A0минус.';
     }
-    if (retention.impossibleToBreakEven || retention.minRetainedClients === null) {
-      return 'При текущей себестоимости подарка даже 100 % удержания не окупит замену скидки.';
+    if (retention.impossibleToBreakEven) {
+      return 'При текущей себестоимости подарка даже 100\u00A0% удержания не окупит замену скидки.';
     }
-    if (!isIntegerCohort) {
-      return `Достаточно сохранить не менее ${Math.ceil(Number(((retention.thresholdRatio ?? 0) * 100).toPrecision(14)))} % клиентов по акции.`;
+    if (retention.thresholdRatio === null) {
+      return 'При текущих параметрах оба варианта дают нулевой маржинальный доход.';
+    }
+    if (!isIntegerCohort || retention.minRetainedClients === null) {
+      return `Достаточно сохранить не менее ${formatInt(ceilTolerant(retention.thresholdRatio * 100))}\u00A0% клиентов по акции.`;
     }
     return `Достаточно сохранить ${formatInt(retention.minRetainedClients)} из ${formatInt(totalDisc)} ${ruPlural(totalDisc, 'клиента', 'клиентов', 'клиентов')}.`;
   };
@@ -49,6 +67,9 @@ export function RetentionTest({
       return 'Укажите ненулевую скидку, долю клиентов по акции и поток новых клиентов, чтобы проверить порог удержания.';
     }
     if (retention.reducesLossOnly) {
+      if (retention.maxRetentionRatio !== null && retention.maxRetentionRatio < 1) {
+        return 'При текущей цене и себестоимости подарка сокращение убытка возникает только за счёт оттока убыточных визитов. Сначала исправьте цену, маржу или стоимость подарка.';
+      }
       return 'Скидка даёт больший убыток на каждом визите, чем подарок. Для выхода в плюс сначала проверьте цену и маржинальность услуги.';
     }
     if (
@@ -62,12 +83,6 @@ export function RetentionTest({
     const drop = retention.maxAcceptableDropClients;
     return `Даже если ${formatInt(drop)} ${ruPlural(drop, 'человек откажется', 'человека откажутся', 'человек откажутся')} от записи после отмены скидки, подарок вместо скидки сохранит как минимум прежний маржинальный доход (с учётом повторного визита по полной цене).`;
   };
-
-  // Discrete client count when cohort is a clean integer (<= 500) so slider, label, and boundary cards match identically!
-  const useDiscreteSlider = isIntegerCohort && totalDisc <= 500;
-  const exactExpectedRetained = retention.expectedRetainedClients;
-  const isCurrentRetainedExactInt =
-    Math.abs(exactExpectedRetained - Math.round(exactExpectedRetained)) <= 1e-6;
 
   return (
     <section id="sec-retention" className="section" aria-labelledby="retention-title">
@@ -98,7 +113,7 @@ export function RetentionTest({
                         {formatExpectedClients(exactExpectedRetained)} из{' '}
                         {formatExpectedClients(retention.expectedAffectedClients)}
                       </strong>{' '}
-                      клиентов ({retentionPct}&nbsp;%)
+                      клиентов ({retentionPctLabel})
                       {!isCurrentRetainedExactInt ? ' · ожидаемо' : ''}
                     </label>
                   </div>
@@ -121,7 +136,7 @@ export function RetentionTest({
                     type="range"
                     className="slider"
                     aria-label="Число сохранённых клиентов при замене скидки на подарок"
-                    aria-valuetext={`${formatExpectedClients(exactExpectedRetained)} из ${formatInt(totalDisc)} клиентов (${retentionPct} процентов)`}
+                    aria-valuetext={`${formatExpectedClients(exactExpectedRetained)} из ${formatInt(totalDisc)} клиентов (${retentionPctLabel})`}
                     min={0}
                     max={totalDisc}
                     step={1}
@@ -134,26 +149,33 @@ export function RetentionTest({
                     type="range"
                     className="slider"
                     aria-label="Доля сохранённых клиентов при замене скидки на подарок"
-                    aria-valuetext={`${retentionPct} процентов`}
+                    aria-valuetext={retentionPctLabel}
                     min={0}
                     max={100}
-                    step={1}
-                    value={retentionPct}
+                    step={isWholeRetentionPct ? 1 : 0.1}
+                    value={retentionPctVal}
                     onChange={(e) => onChangeRetentionShare(Number(e.target.value) / 100)}
                   />
                 )}
 
                 <div className="retention-track-markers">
-                  <span>0 % (все ушли)</span>
+                  <span>0&nbsp;% (все ушли)</span>
                   {retention.thresholdRatio !== null &&
                     retention.thresholdRatio >= 0 &&
                     retention.thresholdRatio <= 1 && (
                       <span className="val-accent">
                         Точка перелома:{' '}
-                        {Math.ceil(Number((retention.thresholdRatio * 100).toPrecision(14)))} %
+                        {formatInt(ceilTolerant(retention.thresholdRatio * 100))}&nbsp;%
                       </span>
                     )}
-                  <span>100 % (все остались)</span>
+                  {retention.maxRetentionRatio !== null &&
+                    retention.maxRetentionRatio > 0 &&
+                    retention.maxRetentionRatio < 1 && (
+                      <span className="val-loss">
+                        Верхняя граница: {formatExactPct(retention.maxRetentionRatio)}
+                      </span>
+                    )}
+                  <span>100&nbsp;% (все остались)</span>
                 </div>
               </div>
 

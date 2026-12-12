@@ -6,6 +6,7 @@ import { DraftNumberInput } from './DraftNumberInput';
 interface ScenarioControlsProps {
   inputs: ScenarioInputs;
   report: FinancialReport;
+  resetKey: number;
   onUpdateField: <K extends keyof Omit<ScenarioInputs, 'niche' | 'assumptions' | 'enabledLevers'>>(
     key: K,
     value: ScenarioInputs[K],
@@ -16,6 +17,19 @@ interface ScenarioControlsProps {
   ) => void;
   onResetPreset: () => void;
   onScrollToWaterfall: () => void;
+}
+
+function pctSliderProps(rate: number): { value: number; step: number } {
+  const scaled = Number((rate * 100).toPrecision(12));
+  const roundedInt = Math.round(scaled);
+  if (Math.abs(scaled - roundedInt) <= 1e-6) {
+    return { value: roundedInt, step: 1 };
+  }
+  const roundedTenth = Number(scaled.toFixed(1));
+  if (Math.abs(scaled - roundedTenth) <= 1e-6) {
+    return { value: roundedTenth, step: 0.1 };
+  }
+  return { value: Number(scaled.toFixed(2)), step: 0.01 };
 }
 
 const LOG_MIN = Math.log(PARAM_BOUNDS.avgCheck.min);
@@ -37,12 +51,16 @@ function logPosToCheck(pos: number): number {
 export function ScenarioControls({
   inputs,
   report,
+  resetKey,
   onUpdateField,
   onUpdateAssumption,
   onResetPreset,
   onScrollToWaterfall,
 }: ScenarioControlsProps) {
   const maxProportionalPct = Number(((1 - inputs.marginRate) * 100).toFixed(1));
+  const marginSlider = pctSliderProps(inputs.marginRate);
+  const discountSlider = pctSliderProps(inputs.discountRate);
+  const repeatSlider = pctSliderProps(inputs.repeatRate);
 
   return (
     <section id="sec-inputs" className="section" aria-labelledby="inputs-title">
@@ -75,6 +93,7 @@ export function ScenarioControls({
                       max={PARAM_BOUNDS.newClients.max}
                       step={5}
                       maxDecimals={0}
+                      resetKey={resetKey}
                       value={inputs.newClients}
                       onCommit={(v) => {
                         if (v !== null) onUpdateField('newClients', Math.round(v));
@@ -113,6 +132,7 @@ export function ScenarioControls({
                       max={PARAM_BOUNDS.avgCheck.max}
                       step={100}
                       maxDecimals={0}
+                      resetKey={resetKey}
                       value={inputs.avgCheck}
                       onCommit={(v) => {
                         if (v !== null) onUpdateField('avgCheck', Math.round(v));
@@ -152,6 +172,7 @@ export function ScenarioControls({
                       step={1}
                       scale={100}
                       maxDecimals={1}
+                      resetKey={resetKey}
                       value={inputs.marginRate}
                       onCommit={(v) => {
                         if (v !== null) onUpdateField('marginRate', v);
@@ -167,8 +188,8 @@ export function ScenarioControls({
                   aria-valuetext={`${formatPct(inputs.marginRate, { decimals: 1 })}`}
                   min={5}
                   max={95}
-                  step={1}
-                  value={Math.round(inputs.marginRate * 100)}
+                  step={marginSlider.step}
+                  value={marginSlider.value}
                   onChange={(e) => onUpdateField('marginRate', Number(e.target.value) / 100)}
                 />
                 <p className="field-card__hint">
@@ -191,6 +212,7 @@ export function ScenarioControls({
                       step={1}
                       scale={100}
                       maxDecimals={1}
+                      resetKey={resetKey}
                       value={inputs.discountRate}
                       onCommit={(v) => {
                         if (v !== null) onUpdateField('discountRate', v);
@@ -206,8 +228,8 @@ export function ScenarioControls({
                   aria-valuetext={`${formatPct(inputs.discountRate, { decimals: 1 })}`}
                   min={0}
                   max={50}
-                  step={1}
-                  value={Math.round(inputs.discountRate * 100)}
+                  step={discountSlider.step}
+                  value={discountSlider.value}
                   onChange={(e) => onUpdateField('discountRate', Number(e.target.value) / 100)}
                 />
                 <p className="field-card__hint">
@@ -230,6 +252,7 @@ export function ScenarioControls({
                       step={1}
                       scale={100}
                       maxDecimals={1}
+                      resetKey={resetKey}
                       value={inputs.repeatRate}
                       onCommit={(v) => {
                         if (v !== null) onUpdateField('repeatRate', v);
@@ -245,8 +268,8 @@ export function ScenarioControls({
                   aria-valuetext={`${formatPct(inputs.repeatRate, { decimals: 1 })}`}
                   min={0}
                   max={95}
-                  step={1}
-                  value={Math.round(inputs.repeatRate * 100)}
+                  step={repeatSlider.step}
+                  value={repeatSlider.value}
                   onChange={(e) => onUpdateField('repeatRate', Number(e.target.value) / 100)}
                 />
                 <p className="field-card__hint">
@@ -268,6 +291,7 @@ export function ScenarioControls({
                       max={PARAM_BOUNDS.dormantBase.max}
                       step={50}
                       maxDecimals={0}
+                      resetKey={resetKey}
                       value={inputs.dormantBase}
                       onCommit={(v) => {
                         if (v !== null) onUpdateField('dormantBase', Math.round(v));
@@ -326,6 +350,7 @@ export function ScenarioControls({
                           max={50000}
                           step={20}
                           maxDecimals={0}
+                          resetKey={resetKey}
                           value={inputs.assumptions.giftCost}
                           onCommit={(v) => {
                             if (v !== null) onUpdateAssumption('giftCost', Math.round(v));
@@ -350,6 +375,7 @@ export function ScenarioControls({
                           step={5}
                           scale={100}
                           maxDecimals={1}
+                          resetKey={resetKey}
                           value={inputs.assumptions.discountShare}
                           onCommit={(v) => {
                             if (v !== null) onUpdateAssumption('discountShare', v);
@@ -374,6 +400,7 @@ export function ScenarioControls({
                           step={5}
                           scale={100}
                           maxDecimals={1}
+                          resetKey={resetKey}
                           value={report.perVisit.effectiveProportionalShare}
                           onCommit={(v) => {
                             if (v !== null) onUpdateAssumption('proportionalCostShare', v);
@@ -403,6 +430,7 @@ export function ScenarioControls({
                           maxDecimals={0}
                           allowEmpty
                           placeholder="—"
+                          resetKey={resetKey}
                           value={inputs.assumptions.fixedCostsMonthly}
                           onCommit={(v) =>
                             onUpdateAssumption('fixedCostsMonthly', v === null ? null : Math.round(v))
@@ -451,6 +479,7 @@ export function ScenarioControls({
                           step={1}
                           scale={100}
                           maxDecimals={1}
+                          resetKey={resetKey}
                           value={inputs.assumptions.welcomeDeltaRepeat}
                           onCommit={(v) => {
                             if (v !== null) onUpdateAssumption('welcomeDeltaRepeat', v);
@@ -478,6 +507,7 @@ export function ScenarioControls({
                           step={2}
                           scale={100}
                           maxDecimals={1}
+                          resetKey={resetKey}
                           value={inputs.assumptions.upsellAttachRate}
                           onCommit={(v) => {
                             if (v !== null) onUpdateAssumption('upsellAttachRate', v);
@@ -505,6 +535,7 @@ export function ScenarioControls({
                           step={0.5}
                           scale={100}
                           maxDecimals={1}
+                          resetKey={resetKey}
                           value={inputs.assumptions.reactivationRate}
                           onCommit={(v) => {
                             if (v !== null) onUpdateAssumption('reactivationRate', v);
@@ -532,6 +563,7 @@ export function ScenarioControls({
                           step={1}
                           scale={100}
                           maxDecimals={1}
+                          resetKey={resetKey}
                           value={inputs.assumptions.referralRate}
                           onCommit={(v) => {
                             if (v !== null) onUpdateAssumption('referralRate', v);

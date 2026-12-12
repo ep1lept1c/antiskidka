@@ -75,6 +75,18 @@ describe('Scenario URLs', () => {
     const decoded = decodeHash(hash);
     expect(decoded).toEqual({ kind: 'scenario', inputs, warning: null });
   });
+
+  it('infers matching non-default offers for legacy links without rw across all 8 niches (Pass 2 P2)', () => {
+    for (const preset of NICHE_PRESETS) {
+      for (const offer of preset.rewrites.slice(1)) {
+        const legacyHash = `#v1?niche=${preset.id}&g=${offer.giftCost}&v=${offer.perceivedValue}&l=31`;
+        const decoded = decodeHash(legacyHash);
+        expect(decoded.kind).toBe('scenario');
+        if (decoded.kind !== 'scenario') throw new Error('Expected scenario');
+        expect(decoded.inputs.assumptions.selectedRewriteId).toBe(offer.id);
+      }
+    }
+  });
 });
 
 describe('Public challenge and malformed URLs', () => {

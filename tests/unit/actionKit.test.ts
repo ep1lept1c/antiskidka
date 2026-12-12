@@ -7,6 +7,7 @@ import { buildChallengeQuestion, buildShareCardModel, generateActionKit } from '
 import { calculateReport } from '../../src/core/finance';
 import { buildMarkdownReport, buildPlanAndScriptsMarkdown } from '../../src/export/markdown';
 import { buildAbsoluteUrlWithHash } from '../../src/export/share';
+import { renderShareCardCanvas } from '../../src/export/shareCard';
 
 const niches: NicheId[] = ['salon', 'clinic', 'coffee', 'fitness', 'detailing', 'kids', 'furniture', 'custom'];
 
@@ -216,6 +217,82 @@ describe('Export and privacy', () => {
     const fpCard = buildShareCardModel(fpZero, calculateReport(fpZero), 'percent-only');
     expect(fpCard.requiredLiftPct).toBeNull();
     expect(fpCard.discountBreaksEvenZero).toBe(true);
+
+    // Pass 2 P1-A: exact BigInt challenge math across 0.1-pp boundaries (e.g. d=7, m=7.1 -> 7100)
+    expect(
+      buildChallengeQuestion({
+        niche: 'salon',
+        discountRate: 0.07,
+        marginRate: 0.071,
+        avgCheck: 3000,
+        giftCost: 120,
+      }).correctVisits,
+    ).toBe(7100);
+    // Verify 0 errors across tricky decimal steps
+    for (let m10 = 50; m10 <= 950; m10 += 7) {
+      for (let d10 = 0; d10 <= 500; d10 += 3) {
+        const m = m10 / 1000;
+        const d = d10 / 1000;
+        const q = buildChallengeQuestion({ niche: 'salon', marginRate: m, discountRate: d, avgCheck: 3000, giftCost: 120 });
+        const expected =
+          d10 < m10
+            ? Number((BigInt(100 * m10) + BigInt(m10 - d10) - 1n) / BigInt(m10 - d10))
+            : Number((BigInt(100 * d10) + BigInt(m10) - 1n) / BigInt(m10));
+        expect(q.correctVisits).toBe(expected);
+      }
+    }
+
+    // Pass 2 P1-A: exact 75% share card threshold on #v1?niche=salon&m=14.2&d=14.1&r=0&g=422
+    const edge75 = createInitialScenario('salon');
+    edge75.marginRate = 0.142;
+    edge75.discountRate = 0.141;
+    edge75.repeatRate = 0;
+    edge75.assumptions.giftCost = 422;
+    expect(buildShareCardModel(edge75, calculateReport(edge75), 'percent-only').minRetainedOf100).toBe(75);
+
+    // Pass 2 P2: zero contribution Markdown wording + disabled reactivation + tiny/fractional cohorts
+    const mdZero = buildMarkdownReport(fpZero, calculateReport(fpZero), generateActionKit(fpZero, calculateReport(fpZero)));
+    expect(mdZero).toContain('обнуляет маржинальный доход');
+    expect(mdZero).not.toContain('уводит визит в минус');
+
+    const disabledReact = createInitialScenario('salon');
+    disabledReact.enabledLevers.reactivation = false;
+    const mdNoReact = buildMarkdownReport(
+      disabledReact,
+      calculateReport(disabledReact),
+      generateActionKit(disabledReact, calculateReport(disabledReact)),
+    );
+    expect(mdNoReact).toContain('сейчас выключена');
+
+    const tiny = createInitialScenario('salon');
+    tiny.newClients = 5;
+    tiny.assumptions.discountShare = 0.05;
+    const tinyRep = calculateReport(tiny);
+    const tinyMd = buildMarkdownReport(tiny, tinyRep, generateActionKit(tiny, tinyRep));
+    expect(tinyMd).toContain('76\u00A0%');
+    expect(tinyMd).not.toContain('нет достижимого порога');
+
+    const fracCohort = createInitialScenario('salon');
+    fracCohort.newClients = 90;
+    fracCohort.assumptions.discountShare = 0.35;
+    const fracRep = calculateReport(fracCohort);
+    const fracKit = generateActionKit(fracCohort, fracRep);
+    const fracMd = buildMarkdownReport(fracCohort, fracRep, fracKit);
+    expect(fracMd).toContain('31,5');
+    expect(fracMd).not.toContain('25 из 32');
+    expect(fracKit.days[5]?.detail).not.toContain('25 из 32');
+
+    // Pass 2 P2: 2-decimal fractional rates preserved in quiz wording (no fake identical 15.0% vs 15.0%)
+    const fineQuiz = buildChallengeQuestion({
+      niche: 'salon',
+      discountRate: 0.1496,
+      marginRate: 0.1504,
+      avgCheck: 3000,
+      giftCost: 120,
+    });
+    expect(fineQuiz.prompt).toContain('14,96');
+    expect(fineQuiz.prompt).toContain('15,04');
+    expect(fineQuiz.correctVisits).toBe(18800);
   });
 
   it('strips arbitrary query parameters when building public share URLs (P2.10)', () => {
@@ -239,6 +316,53 @@ describe('Export and privacy', () => {
       expect(stripped).not.toContain('4511');
     } finally {
       Object.defineProperty(globalThis, 'window', { configurable: true, value: orig });
+    }
+  });
+
+  it('preserves NBSP before em dashes when wrapping PNG share card lines (Pass 2 P2)', async () => {
+    const drawn: string[] = [];
+    const origDoc = globalThis.document;
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        createElement: () => ({
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            fillStyle: '',
+            strokeStyle: '',
+            lineWidth: 1,
+            font: '',
+            textAlign: 'left',
+            fillRect: () => {},
+            strokeRect: () => {},
+            beginPath: () => {},
+            moveTo: () => {},
+            lineTo: () => {},
+            stroke: () => {},
+            measureText: (t: string) => ({ width: t.length * 14 }),
+            fillText: (t: string) => {
+              drawn.push(t);
+            },
+          }),
+        }),
+      },
+    });
+    try {
+      const zeroInput = createInitialScenario('salon');
+      zeroInput.avgCheck = 2000;
+      zeroInput.marginRate = 0.2;
+      zeroInput.discountRate = 0.2;
+      const model = buildShareCardModel(zeroInput, calculateReport(zeroInput), 'percent-only');
+      await renderShareCardCanvas(model);
+      const emLines = drawn.filter((line) => line.includes('—'));
+      expect(emLines.length).toBeGreaterThan(0);
+      for (const line of emLines) {
+        expect(line).toContain('\u00A0—');
+        expect(line).not.toContain(' —');
+      }
+    } finally {
+      Object.defineProperty(globalThis, 'document', { configurable: true, value: origDoc });
     }
   });
 });

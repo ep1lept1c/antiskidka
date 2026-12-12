@@ -400,7 +400,8 @@ summary:focus-visible {
 }
 
 .hero-inline-input {
-  width: 2.35ch;
+  width: 3.6ch;
+  min-width: 2.35ch;
   background: transparent;
   border: none;
   color: var(--accent-soft);

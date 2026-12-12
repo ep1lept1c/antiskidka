@@ -97,7 +97,9 @@ export function Waterfall({ report, horizon }: WaterfallProps) {
           </p>
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
             {horizon === 'annual'
-              ? 'Проекция 12 месячных когорт (разовый возврат базы учтён один раз)'
+              ? report.levers.reactivation.enabled && report.levers.reactivation.isApplicable
+                ? 'Проекция 12 месячных когорт (разовый возврат базы учтён один раз)'
+                : 'Проекция 12 месячных когорт (возврат спящей базы сейчас выключен)'
               : 'Первая когорта (с учётом повторных визитов)'}
           </p>
         </div>

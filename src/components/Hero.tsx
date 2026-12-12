@@ -7,6 +7,7 @@ interface HeroProps {
   report: FinancialReport;
   presets: readonly NichePreset[];
   isCustomEdited: boolean;
+  resetKey: number;
   onSelectNiche: (niche: NicheId) => void;
   onChangeDiscountRate: (rate: number) => void;
   onChangeMarginRate: (rate: number) => void;
@@ -19,6 +20,7 @@ export function Hero({
   report,
   presets,
   isCustomEdited,
+  resetKey,
   onSelectNiche,
   onChangeDiscountRate,
   onChangeMarginRate,
@@ -52,6 +54,7 @@ export function Hero({
                   step={1}
                   scale={100}
                   maxDecimals={1}
+                  resetKey={resetKey}
                   value={inputs.discountRate}
                   onCommit={(v) => {
                     if (v !== null) onChangeDiscountRate(v);
@@ -69,6 +72,7 @@ export function Hero({
                   step={1}
                   scale={100}
                   maxDecimals={1}
+                  resetKey={resetKey}
                   value={inputs.marginRate}
                   onCommit={(v) => {
                     if (v !== null) onChangeMarginRate(v);

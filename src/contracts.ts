@@ -175,6 +175,7 @@ export interface RetentionAnalysis {
   expectedAffectedClients: number;
   expectedRetainedClients: number;
   thresholdRatio: number | null;
+  maxRetentionRatio: number | null;
   minRetainedClients: number | null;
   maxAcceptableDropClients: number | null;
   currentRetainedClients: number;

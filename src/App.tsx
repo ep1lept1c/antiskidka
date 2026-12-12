@@ -21,6 +21,7 @@ import { Hero } from './components/Hero';
 import { MethodologyFooter } from './components/MethodologyFooter';
 import { RetentionTest } from './components/RetentionTest';
 import { ScenarioControls } from './components/ScenarioControls';
+import { SegmentedRadioGroup } from './components/SegmentedRadioGroup';
 import { SharePanel } from './components/SharePanel';
 import { Waterfall } from './components/Waterfall';
 
@@ -225,6 +226,8 @@ export function App() {
   const [previewChallenge, setPreviewChallenge] = useState<ChallengePayload | null>(null);
   const [warning, setWarning] = useState<string | null>(boot.warning);
   const [horizon, setHorizon] = useState<'monthly' | 'annual'>('annual');
+  const [scenarioRevision, setScenarioRevision] = useState<number>(0);
+  const [previewNonce, setPreviewNonce] = useState<number>(0);
   const syncTimer = useRef<number | null>(null);
 
   const cancelPendingHashSync = useCallback(() => {
@@ -244,9 +247,11 @@ export function App() {
     () => (activeChallenge ? buildChallengeQuestion(activeChallenge) : null),
     [activeChallenge],
   );
-  const challengeKey = activeChallenge
-    ? `${activeChallenge.niche}-${activeChallenge.discountRate}-${activeChallenge.marginRate}-${activeChallenge.avgCheck}-${activeChallenge.giftCost}`
-    : 'none';
+  const challengeKey = previewChallenge
+    ? `preview-${previewNonce}-${previewChallenge.niche}-${previewChallenge.discountRate}-${previewChallenge.marginRate}-${previewChallenge.avgCheck}-${previewChallenge.giftCost}`
+    : incomingChallenge
+      ? `incoming-${scenarioRevision}-${incomingChallenge.niche}-${incomingChallenge.discountRate}-${incomingChallenge.marginRate}-${incomingChallenge.avgCheck}-${incomingChallenge.giftCost}`
+      : 'none';
 
   // Sync local edits to URL hash (debounced 300ms, replaceState to avoid history spam)
   useEffect(() => {
@@ -273,6 +278,7 @@ export function App() {
       setIncomingChallenge(parsed.incomingChallenge);
       setPreviewChallenge(null);
       setWarning(parsed.warning);
+      setScenarioRevision((rev) => rev + 1);
     };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
@@ -298,6 +304,7 @@ export function App() {
       setIncomingChallenge(null);
       setPreviewChallenge(null);
       setWarning(null);
+      setScenarioRevision((rev) => rev + 1);
       dispatch({ type: 'SELECT_NICHE', niche });
       // Replace any previous private hash with a clean preset hash (P1.6)
       const cleanPreset = createInitialScenario(niche);
@@ -311,6 +318,7 @@ export function App() {
     setIncomingChallenge(null);
     setPreviewChallenge(null);
     setWarning(null);
+    setScenarioRevision((rev) => rev + 1);
     dispatch({ type: 'RESET_PRESET' });
     // Clear previous private hash on reset (clean root for default salon, clean preset hash otherwise) (P1.6)
     if (sanitized.niche === 'salon') {
@@ -356,6 +364,7 @@ export function App() {
             avgCheck: preset.defaults.avgCheck,
             giftCost: preset.defaults.assumptions.giftCost,
           };
+    setPreviewNonce((n) => n + 1);
     setPreviewChallenge(payload);
     requestAnimationFrame(() => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -425,6 +434,7 @@ export function App() {
           report={report}
           presets={NICHE_PRESETS}
           isCustomEdited={state.isCustomEdited}
+          resetKey={scenarioRevision}
           onSelectNiche={handleSelectNiche}
           onChangeDiscountRate={(rate) =>
             dispatchLocalEdit({ type: 'SET_FIELD', key: 'discountRate', value: rate })
@@ -439,6 +449,7 @@ export function App() {
         <ScenarioControls
           inputs={sanitized}
           report={report}
+          resetKey={scenarioRevision}
           onUpdateField={(key, value) => dispatchLocalEdit({ type: 'SET_FIELD', key, value })}
           onUpdateAssumption={(key, value) =>
             dispatchLocalEdit({ type: 'SET_ASSUMPTION', key, value })
@@ -478,26 +489,15 @@ export function App() {
               </p>
             </div>
 
-            <div className="horizon-switch" role="radiogroup" aria-label="Горизонт расчёта">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={horizon === 'annual'}
-                className={`seg-btn${horizon === 'annual' ? ' seg-btn--active' : ''}`}
-                onClick={() => setHorizon('annual')}
-              >
-                За 12 когорт (год)
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={horizon === 'monthly'}
-                className={`seg-btn${horizon === 'monthly' ? ' seg-btn--active' : ''}`}
-                onClick={() => setHorizon('monthly')}
-              >
-                Первая когорта (мес)
-              </button>
-            </div>
+            <SegmentedRadioGroup
+              ariaLabel="Горизонт расчёта"
+              value={horizon}
+              onChange={setHorizon}
+              options={[
+                { value: 'annual', label: 'За 12 когорт (год)' },
+                { value: 'monthly', label: 'Первая когорта (мес)' },
+              ]}
+            />
 
             <div className="levers-layout">
               <GrowthLevers
@@ -533,7 +533,9 @@ export function App() {
               : ''}
           </div>
           <div className="mobile-sticky-bar__label tnum">
-            Вкл. разовый возврат · за 12 когорт:{' '}
+            {report.levers.reactivation.enabled && report.levers.reactivation.isApplicable
+              ? 'Вкл. разовый возврат · за 12 когорт: '
+              : 'За 12 когорт: '}
             {formatRub(report.totalTwelveCohortDelta, {
               signed: true,
               approx: true,
