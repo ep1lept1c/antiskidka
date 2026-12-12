@@ -1,0 +1,55 @@
+:root {
+  /* Editorial warm espresso-charcoal palette aligned with svpanov.ru */
+  --bg-0: #100e0d;
+  --bg-1: #181412;
+  --bg-2: #21150f;
+  --bg-3: #2a1c14;
+
+  --line: rgba(255, 246, 236, 0.12);
+  --line-mid: rgba(255, 246, 236, 0.22);
+  --line-strong: #645448;
+  --outline-interactive: #998471;
+
+  --text-head: #fff6ec;
+  --text: #f8f5ef;
+  --text-secondary: #c4b4a5;
+  --text-muted: rgba(248, 245, 239, 0.64);
+  --text-faint: rgba(248, 245, 239, 0.44);
+
+  --accent: #ff7900;
+  --accent-soft: #ff9b43;
+  --accent-wash: rgba(255, 121, 0, 0.12);
+  --accent-border: rgba(255, 121, 0, 0.42);
+  --accent-ink: #100e0d;
+
+  /* Terracotta loss color (no traffic-light red/green) */
+  --loss: #e0603f;
+  --loss-soft: #e6927b;
+  --loss-wash: rgba(224, 96, 63, 0.13);
+  --loss-border: rgba(224, 96, 63, 0.38);
+
+  --bar-base: rgba(255, 246, 236, 0.18);
+  --bar-cost: rgba(255, 246, 236, 0.1);
+
+  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  --r-sm: 6px;
+  --r-md: 12px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+
+  --container-max: 1184px;
+  --gutter: clamp(18px, 3.6vw, 40px);
+  --section-py: clamp(56px, 7.5vw, 96px);
+
+  --focus-ring: 0 0 0 2px var(--bg-0), 0 0 0 4px var(--accent-soft);
+  --t-fast: 160ms ease;
+}

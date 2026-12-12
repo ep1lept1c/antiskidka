@@ -1,0 +1,84 @@
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #141210 !important;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+
+  .site-header,
+  .challenge-banner,
+  .notice-bar,
+  .niche-strip,
+  .hero-actions,
+  .slider,
+  .sticky-rail,
+  .mobile-sticky-bar,
+  .rewriter-tabs,
+  .retention-slider-box,
+  .share-layout,
+  .btn,
+  .header-actions {
+    display: none !important;
+  }
+
+  .section {
+    padding: 14pt 0 !important;
+    border-top: 1px solid #d4ccc3 !important;
+    break-inside: avoid;
+  }
+
+  .hero-ledger,
+  .field-card,
+  .receipt-card,
+  .retention-panel,
+  .lever-card,
+  .waterfall-card,
+  .script-card,
+  .rewrite-pane,
+  .boundary-card {
+    background: #ffffff !important;
+    border: 1px solid #cfc6bc !important;
+    color: #141210 !important;
+  }
+
+  h1,
+  h2,
+  h3,
+  .section__title,
+  .hero-sentence,
+  .retention-headline,
+  .ledger-metric__value,
+  .script-card__title,
+  .lever-card__title {
+    color: #141210 !important;
+  }
+
+  .val-accent,
+  .hero-emphasis-accent,
+  .ledger-metric__value--accent {
+    color: #b85000 !important;
+  }
+
+  .val-loss,
+  .hero-emphasis-loss,
+  .ledger-metric__value--loss {
+    color: #a63218 !important;
+  }
+
+  .script-card__text {
+    background: #f8f5f1 !important;
+    border-color: #d8d0c7 !important;
+    color: #141210 !important;
+  }
+
+  .day-item__body {
+    display: block !important;
+  }
+}
