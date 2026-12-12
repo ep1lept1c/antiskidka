@@ -23,13 +23,13 @@ export function ActionPlan({ kit }: ActionPlanProps) {
     <section id="sec-plan" className="section" aria-labelledby="plan-title">
       <div className="container">
         <div className="section__header">
-          <p className="eyebrow">06 — План эксперимента и скрипты</p>
+          <p className="eyebrow">06&nbsp;— План эксперимента и&nbsp;скрипты</p>
           <h2 id="plan-title" className="section__title">
             {kit.focusHeadline}
           </h2>
           <p className="section__lead">
             Порядок шагов подстроен под вашу главную точку роста. Скрипты адаптированы под выбранную
-            нишу — копируйте и&nbsp;тестируйте уже завтра.
+            нишу&nbsp;— копируйте и&nbsp;тестируйте уже завтра.
           </p>
         </div>
 
@@ -58,14 +58,14 @@ export function ActionPlan({ kit }: ActionPlanProps) {
                         {isOpen ? '−' : '+'}
                       </span>
                     </button>
-                    {isOpen && (
-                      <div className="day-item__body">
-                        <p style={{ margin: 0 }}>{day.detail}</p>
-                        <p className="day-item__deliverable">
-                          <strong>Результат шага:</strong> {day.deliverable}
-                        </p>
-                      </div>
-                    )}
+                    <div
+                      className={`day-item__body${isOpen ? '' : ' day-item__body--collapsed'}`}
+                    >
+                      <p style={{ margin: 0 }}>{day.detail}</p>
+                      <p className="day-item__deliverable">
+                        <strong>Результат шага:</strong> {day.deliverable}
+                      </p>
+                    </div>
                   </div>
                 );
               })}

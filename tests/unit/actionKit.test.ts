@@ -5,7 +5,8 @@ import { buildNicheScripts } from '../../src/content/scripts';
 import { LEVER_ORDER, type NicheId } from '../../src/contracts';
 import { buildChallengeQuestion, buildShareCardModel, generateActionKit } from '../../src/core/actionKit';
 import { calculateReport } from '../../src/core/finance';
-import { buildMarkdownReport } from '../../src/export/markdown';
+import { buildMarkdownReport, buildPlanAndScriptsMarkdown } from '../../src/export/markdown';
+import { buildAbsoluteUrlWithHash } from '../../src/export/share';
 
 const niches: NicheId[] = ['salon', 'clinic', 'coffee', 'fitness', 'detailing', 'kids', 'furniture', 'custom'];
 
@@ -42,12 +43,19 @@ describe('Niche content', () => {
     });
   });
 
-  it.each(niches)('uses each selected %s offer in the customer message', (id) => {
+  it.each(niches)('uses each selected %s offer in the customer message and preserves explicit selection across cost edits (P1.7, P2.7)', (id) => {
     const preset = getPreset(id);
     expect(preset.rewrites).toHaveLength(3);
     for (const offer of preset.rewrites) {
+      const pctMatch = /−(\d+(?:[.,]\d+)?)%/.exec(offer.promoLabel);
+      if (pctMatch) {
+        const expectedRate = Number(pctMatch[1]!.replace(',', '.')) / 100;
+        expect(offer.promoDiscountRate).toBeCloseTo(expectedRate, 6);
+      }
       const inputs = createInitialScenario(id);
-      inputs.assumptions.giftCost = offer.giftCost;
+      inputs.discountRate = offer.promoDiscountRate;
+      inputs.assumptions.selectedRewriteId = offer.id;
+      inputs.assumptions.giftCost = offer.giftCost + 35; // edit cost after selecting
       inputs.assumptions.giftPerceivedValue = offer.perceivedValue;
       const script = buildNicheScripts(inputs, calculateReport(inputs))[0]!;
       expect(script.text).toContain(offer.clientWording);
@@ -161,6 +169,76 @@ describe('Export and privacy', () => {
     for (const script of kit.scripts) {
       expect(md).toContain(script.text);
       expect(md).toContain(STUDIO_MECHANICS[script.mechanicSlug].url);
+    }
+  });
+
+  it('keeps confidential financial figures out of plan-and-scripts export (P1.8)', () => {
+    const inputs = createInitialScenario('salon');
+    inputs.newClients = 4511;
+    inputs.dormantBase = 41111;
+    inputs.avgCheck = 176543;
+    inputs.assumptions.fixedCostsMonthly = 777773;
+    inputs.assumptions.giftCost = 321;
+    const report = calculateReport(inputs);
+    const privateMd = buildPlanAndScriptsMarkdown(inputs, report);
+    expect(privateMd).toContain('День 1');
+    expect(privateMd).toContain('День 7');
+    expect(privateMd).toContain('5 готовых скриптов');
+    expect(privateMd).not.toMatch(/₽|321|4\s*511|41\s*111|176\s*543|777\s*773|выручк|постоянные расходы|операционный результат/i);
+  });
+
+  it('preserves fractional rates in challenge prompts and share cards and distinguishes zero vs negative (P1.2, P2.4, P2.5)', () => {
+    const fracQuiz = buildChallengeQuestion({
+      niche: 'salon',
+      discountRate: 0.146,
+      marginRate: 0.154,
+      avgCheck: 3000,
+      giftCost: 120,
+    });
+    expect(fracQuiz.prompt).toContain('14,6');
+    expect(fracQuiz.prompt).toContain('15,4');
+    expect(fracQuiz.correctVisits).toBe(1925);
+
+    const zeroInput = createInitialScenario('salon');
+    zeroInput.avgCheck = 2000;
+    zeroInput.marginRate = 0.2;
+    zeroInput.discountRate = 0.2;
+    const zeroCard = buildShareCardModel(zeroInput, calculateReport(zeroInput), 'percent-only');
+    expect(zeroCard.discountBreaksEvenZero).toBe(true);
+    expect(zeroCard.requiredLiftPct).toBeNull();
+    expect(zeroCard.subFact).toContain('ноль');
+
+    const fpZero = createInitialScenario('salon');
+    fpZero.marginRate = 0.17;
+    fpZero.discountRate = 0.2;
+    fpZero.assumptions.proportionalCostShare = 0.15;
+    fpZero.repeatRate = 0;
+    const fpCard = buildShareCardModel(fpZero, calculateReport(fpZero), 'percent-only');
+    expect(fpCard.requiredLiftPct).toBeNull();
+    expect(fpCard.discountBreaksEvenZero).toBe(true);
+  });
+
+  it('strips arbitrary query parameters when building public share URLs (P2.10)', () => {
+    const orig = globalThis.window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        location: {
+          origin: 'https://antiskidka.example',
+          pathname: '/app/',
+          search: '?n=4511&D=41111&revenue=123456',
+        },
+      },
+    });
+    try {
+      const stripped = buildAbsoluteUrlWithHash('#challenge?niche=salon&d=15&m=35&p=3000&g=120', {
+        stripQuery: true,
+      });
+      expect(stripped).toBe('https://antiskidka.example/app/#challenge?niche=salon&d=15&m=35&p=3000&g=120');
+      expect(stripped).not.toContain('revenue');
+      expect(stripped).not.toContain('4511');
+    } finally {
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: orig });
     }
   });
 });

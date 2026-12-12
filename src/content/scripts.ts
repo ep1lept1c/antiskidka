@@ -62,9 +62,15 @@ const copy: Record<NicheId, NicheCopy> = {
 export function buildNicheScripts(inputs: ScenarioInputs, report: FinancialReport): readonly ReadyScript[] {
   const preset = getPreset(inputs.niche);
   const words = copy[preset.id];
-  const { giftCost, giftPerceivedValue } = report.sanitizedInputs.assumptions;
-  const offer = preset.rewrites.find((item) => item.giftCost === giftCost && item.perceivedValue === giftPerceivedValue)
-    ?? preset.rewrites[0]!;
+  const { giftCost, giftPerceivedValue, selectedRewriteId } = report.sanitizedInputs.assumptions;
+  const offer =
+    (selectedRewriteId
+      ? preset.rewrites.find((item) => item.id === selectedRewriteId)
+      : undefined) ??
+    preset.rewrites.find(
+      (item) => item.giftCost === giftCost && item.perceivedValue === giftPerceivedValue,
+    ) ??
+    preset.rewrites[0]!;
   return [
     {
       id: 'gift', title: 'Предложить комплимент', channel: 'Чат с клиентом',

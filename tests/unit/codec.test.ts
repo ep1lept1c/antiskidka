@@ -54,15 +54,26 @@ describe('Scenario URLs', () => {
     }), { numRuns: 500, seed: 803 });
   });
 
-  it('warns while clamping numerical values and uses the chosen preset for omitted fields', () => {
-    const decoded = decodeHash('#v1?niche=kids&n=-1&p=400000&m=90&s=60&d=75&D=81000');
-    expect(decoded.kind).toBe('scenario');
-    if (decoded.kind !== 'scenario') throw new Error('Expected a scenario');
-    expect(decoded.warning).toBeTruthy();
-    expect(decoded.inputs).toMatchObject({
-      niche: 'kids', newClients: 0, avgCheck: 300000, marginRate: 0.9, discountRate: 0.5, dormantBase: 50000,
-      repeatRate: createInitialScenario('kids').repeatRate, assumptions: { proportionalCostShare: 1 - 0.9 },
-    });
+  it('rejects out-of-range scenario hash parameters with a warning per SPEC §4 (P2.1)', () => {
+    for (const bad of [
+      '#v1?niche=kids&n=-1&p=400000&m=90&s=60&d=75&D=81000',
+      '#v1?niche=salon&n=5001&d=45&l=1',
+      '#v1?niche=salon&m=90&s=60',
+      '#v1?niche=salon&d=51',
+      '#v1?niche=salon&rw=nonexistent-id',
+    ]) {
+      expect(decodeHash(bad)).toEqual({ kind: 'invalid', warning: expect.any(String) });
+    }
+  });
+
+  it('round-trips selectedRewriteId via rw parameter (P2.7)', () => {
+    const inputs = createInitialScenario('salon');
+    inputs.assumptions.selectedRewriteId = 'salon-sample';
+    inputs.assumptions.giftCost = 200;
+    const hash = encodeScenarioHash(inputs);
+    expect(hash).toContain('rw=salon-sample');
+    const decoded = decodeHash(hash);
+    expect(decoded).toEqual({ kind: 'scenario', inputs, warning: null });
   });
 });
 
@@ -78,11 +89,18 @@ describe('Public challenge and malformed URLs', () => {
     expect(decodeHash(hash + '&D=49992').kind).toBe('invalid');
   });
 
-  it('clamps extreme quiz parameters with a warning', () => {
+  it('rejects out-of-range quiz parameters with a warning per SPEC §4 (P2.1)', () => {
     const decoded = decodeHash('#challenge?niche=clinic&d=999&m=-20&p=25&g=77777');
-    expect(decoded).toEqual({ kind: 'challenge', warning: expect.any(String), challenge: {
-      niche: 'clinic', discountRate: 0.5, marginRate: 0.05, avgCheck: 100, giftCost: 50000,
-    } });
+    expect(decoded).toEqual({ kind: 'invalid', warning: expect.any(String) });
+  });
+
+  it('accepts high-margin challenge links on niches whose default proportionalCostShare is nonzero', () => {
+    const decoded = decodeHash('#challenge?niche=clinic&d=10&m=90&p=6500&g=240');
+    expect(decoded).toEqual({
+      kind: 'challenge',
+      warning: null,
+      challenge: { niche: 'clinic', discountRate: 0.1, marginRate: 0.9, avgCheck: 6500, giftCost: 240 },
+    });
   });
 
   it('distinguishes an empty URL from malformed, duplicated, unknown and oversized links', () => {

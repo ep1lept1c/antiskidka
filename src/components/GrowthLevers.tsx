@@ -18,23 +18,29 @@ export function GrowthLevers({ report, horizon, onToggleLever }: GrowthLeversPro
         const isTop = report.topOpportunityId === id;
         const delta =
           horizon === 'annual' ? lever.twelveCohortDelta : lever.monthlyCohortDelta;
+        const ifEnabled =
+          horizon === 'annual'
+            ? lever.incrementalIfEnabledTwelve
+            : lever.incrementalIfEnabledMonthly;
         const standalone =
           horizon === 'annual'
             ? lever.standaloneTwelveCohortDelta
             : lever.standaloneMonthlyDelta;
+        const isActive = lever.enabled && lever.isApplicable;
+        const differsFromStandalone = Math.abs(ifEnabled - standalone) > 0.5;
 
         return (
           <div
             key={id}
             className={`lever-card${isTop ? ' lever-card--top' : ''}${
-              !lever.enabled || !lever.isApplicable ? ' lever-card--disabled' : ''
+              !isActive ? ' lever-card--disabled' : ''
             }`}
           >
             <div className="lever-card__top">
               <label className="lever-toggle">
                 <input
                   type="checkbox"
-                  checked={lever.enabled && lever.isApplicable}
+                  checked={isActive}
                   disabled={!lever.isApplicable}
                   onChange={() => onToggleLever(id)}
                 />
@@ -48,19 +54,31 @@ export function GrowthLevers({ report, horizon, onToggleLever }: GrowthLeversPro
                 </div>
               </label>
 
-              <span
-                className={`lever-card__delta ${
-                  !lever.enabled || !lever.isApplicable
-                    ? ''
-                    : delta >= 0
-                      ? 'val-accent'
-                      : 'val-loss'
-                }`}
-              >
-                {lever.enabled && lever.isApplicable
-                  ? formatRub(delta, { signed: true, approx: true })
-                  : formatRub(standalone, { signed: true, approx: true })}
-              </span>
+              <div className="lever-card__delta-wrap">
+                <span
+                  className={`lever-card__delta ${
+                    !isActive
+                      ? 'lever-card__delta--muted'
+                      : delta >= 0
+                        ? 'val-accent'
+                        : 'val-loss'
+                  }`}
+                >
+                  {isActive
+                    ? formatRub(delta, { signed: true, approx: true })
+                    : lever.isApplicable
+                      ? formatRub(ifEnabled, { signed: true, approx: true })
+                      : formatRub(0)}
+                </span>
+                {!isActive && lever.isApplicable && (
+                  <span className="lever-card__delta-hint">
+                    если включить сейчас
+                    {differsFromStandalone
+                      ? ` · отдельно: ${formatRub(standalone, { signed: true, compact: true })}`
+                      : ''}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="lever-card__meta">

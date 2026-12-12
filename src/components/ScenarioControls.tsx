@@ -1,6 +1,7 @@
 import type { FinancialReport, ScenarioAssumptions, ScenarioInputs } from '../contracts';
 import { PARAM_BOUNDS } from '../contracts';
 import { formatInt, formatPct, formatRub, ruPlural } from '../core/format';
+import { DraftNumberInput } from './DraftNumberInput';
 
 interface ScenarioControlsProps {
   inputs: ScenarioInputs;
@@ -41,19 +42,19 @@ export function ScenarioControls({
   onResetPreset,
   onScrollToWaterfall,
 }: ScenarioControlsProps) {
-  const maxProportionalPct = Math.round(Math.max(0, 1 - inputs.marginRate) * 100);
+  const maxProportionalPct = Number(((1 - inputs.marginRate) * 100).toFixed(1));
 
   return (
     <section id="sec-inputs" className="section" aria-labelledby="inputs-title">
       <div className="container">
         <div className="section__header">
-          <p className="eyebrow">02 — Ваши цифры</p>
+          <p className="eyebrow">02&nbsp;— Ваши цифры</p>
           <h2 id="inputs-title" className="section__title">
             Шесть параметров, которые владелец знает по&nbsp;памяти
           </h2>
           <p className="section__lead">
-            Двигайте ползунки или вводите числа вручную — пересчёт идёт мгновенно в&nbsp;браузере,
-            без регистрации и&nbsp;передачи данных на&nbsp;сервер.
+            Двигайте ползунки или вводите числа вручную&nbsp;— пересчёт идёт мгновенно
+            в&nbsp;браузере, без регистрации и&nbsp;передачи данных на&nbsp;сервер.
           </p>
         </div>
 
@@ -67,15 +68,17 @@ export function ScenarioControls({
                     Новых клиентов в&nbsp;месяц
                   </label>
                   <div className="num-input-wrap">
-                    <input
+                    <DraftNumberInput
                       id="inp-new-clients"
-                      type="number"
                       className="num-input num-input--sm"
                       min={PARAM_BOUNDS.newClients.min}
                       max={PARAM_BOUNDS.newClients.max}
                       step={5}
+                      maxDecimals={0}
                       value={inputs.newClients}
-                      onChange={(e) => onUpdateField('newClients', Number(e.target.value))}
+                      onCommit={(v) => {
+                        if (v !== null) onUpdateField('newClients', Math.round(v));
+                      }}
                     />
                     <span className="num-input__unit">чел.</span>
                   </div>
@@ -96,22 +99,24 @@ export function ScenarioControls({
                 </p>
               </div>
 
-              {/* 2. Average check (log slider + numeric) */}
+              {/* 2. Average check (log slider + draft numeric) */}
               <div className="field-card">
                 <div className="field-card__top">
                   <label htmlFor="inp-avg-check" className="field-card__label">
                     Средний чек до&nbsp;скидки
                   </label>
                   <div className="num-input-wrap">
-                    <input
+                    <DraftNumberInput
                       id="inp-avg-check"
-                      type="number"
                       className="num-input"
                       min={PARAM_BOUNDS.avgCheck.min}
                       max={PARAM_BOUNDS.avgCheck.max}
                       step={100}
+                      maxDecimals={0}
                       value={inputs.avgCheck}
-                      onChange={(e) => onUpdateField('avgCheck', Number(e.target.value))}
+                      onCommit={(v) => {
+                        if (v !== null) onUpdateField('avgCheck', Math.round(v));
+                      }}
                     />
                     <span className="num-input__unit">₽</span>
                   </div>
@@ -139,15 +144,18 @@ export function ScenarioControls({
                     Маржинальность с&nbsp;визита
                   </label>
                   <div className="num-input-wrap">
-                    <input
+                    <DraftNumberInput
                       id="inp-margin"
-                      type="number"
                       className="num-input num-input--sm"
                       min={5}
                       max={95}
                       step={1}
-                      value={Math.round(inputs.marginRate * 100)}
-                      onChange={(e) => onUpdateField('marginRate', Number(e.target.value) / 100)}
+                      scale={100}
+                      maxDecimals={1}
+                      value={inputs.marginRate}
+                      onCommit={(v) => {
+                        if (v !== null) onUpdateField('marginRate', v);
+                      }}
                     />
                     <span className="num-input__unit">%</span>
                   </div>
@@ -156,7 +164,7 @@ export function ScenarioControls({
                   type="range"
                   className="slider"
                   aria-label="Маржинальность с визита"
-                  aria-valuetext={`${Math.round(inputs.marginRate * 100)} процентов`}
+                  aria-valuetext={`${formatPct(inputs.marginRate, { decimals: 1 })}`}
                   min={5}
                   max={95}
                   step={1}
@@ -175,15 +183,18 @@ export function ScenarioControls({
                     Текущая скидка
                   </label>
                   <div className="num-input-wrap">
-                    <input
+                    <DraftNumberInput
                       id="inp-discount"
-                      type="number"
                       className="num-input num-input--sm"
                       min={0}
                       max={50}
                       step={1}
-                      value={Math.round(inputs.discountRate * 100)}
-                      onChange={(e) => onUpdateField('discountRate', Number(e.target.value) / 100)}
+                      scale={100}
+                      maxDecimals={1}
+                      value={inputs.discountRate}
+                      onCommit={(v) => {
+                        if (v !== null) onUpdateField('discountRate', v);
+                      }}
                     />
                     <span className="num-input__unit">%</span>
                   </div>
@@ -192,7 +203,7 @@ export function ScenarioControls({
                   type="range"
                   className="slider"
                   aria-label="Текущая скидка"
-                  aria-valuetext={`${Math.round(inputs.discountRate * 100)} процентов`}
+                  aria-valuetext={`${formatPct(inputs.discountRate, { decimals: 1 })}`}
                   min={0}
                   max={50}
                   step={1}
@@ -211,15 +222,18 @@ export function ScenarioControls({
                     Возврат после 1-го визита
                   </label>
                   <div className="num-input-wrap">
-                    <input
+                    <DraftNumberInput
                       id="inp-repeat"
-                      type="number"
                       className="num-input num-input--sm"
                       min={0}
                       max={95}
                       step={1}
-                      value={Math.round(inputs.repeatRate * 100)}
-                      onChange={(e) => onUpdateField('repeatRate', Number(e.target.value) / 100)}
+                      scale={100}
+                      maxDecimals={1}
+                      value={inputs.repeatRate}
+                      onCommit={(v) => {
+                        if (v !== null) onUpdateField('repeatRate', v);
+                      }}
                     />
                     <span className="num-input__unit">%</span>
                   </div>
@@ -228,7 +242,7 @@ export function ScenarioControls({
                   type="range"
                   className="slider"
                   aria-label="Возврат после первого визита"
-                  aria-valuetext={`${Math.round(inputs.repeatRate * 100)} процентов`}
+                  aria-valuetext={`${formatPct(inputs.repeatRate, { decimals: 1 })}`}
                   min={0}
                   max={95}
                   step={1}
@@ -247,15 +261,17 @@ export function ScenarioControls({
                     Спящая база в&nbsp;CRM
                   </label>
                   <div className="num-input-wrap">
-                    <input
+                    <DraftNumberInput
                       id="inp-dormant"
-                      type="number"
                       className="num-input num-input--sm"
                       min={PARAM_BOUNDS.dormantBase.min}
                       max={PARAM_BOUNDS.dormantBase.max}
                       step={50}
+                      maxDecimals={0}
                       value={inputs.dormantBase}
-                      onChange={(e) => onUpdateField('dormantBase', Number(e.target.value))}
+                      onCommit={(v) => {
+                        if (v !== null) onUpdateField('dormantBase', Math.round(v));
+                      }}
                     />
                     <span className="num-input__unit">чел.</span>
                   </div>
@@ -303,15 +319,17 @@ export function ScenarioControls({
                         Себестоимость подарка (материалы + работа)
                       </label>
                       <div className="num-input-wrap">
-                        <input
+                        <DraftNumberInput
                           id="assump-gift"
-                          type="number"
                           className="num-input num-input--sm"
                           min={0}
                           max={50000}
                           step={20}
+                          maxDecimals={0}
                           value={inputs.assumptions.giftCost}
-                          onChange={(e) => onUpdateAssumption('giftCost', Number(e.target.value))}
+                          onCommit={(v) => {
+                            if (v !== null) onUpdateAssumption('giftCost', Math.round(v));
+                          }}
                         />
                         <span className="num-input__unit">₽</span>
                       </div>
@@ -324,17 +342,18 @@ export function ScenarioControls({
                         Доля новых клиентов со&nbsp;скидкой
                       </label>
                       <div className="num-input-wrap">
-                        <input
+                        <DraftNumberInput
                           id="assump-q"
-                          type="number"
                           className="num-input num-input--sm"
                           min={0}
                           max={100}
                           step={5}
-                          value={Math.round(inputs.assumptions.discountShare * 100)}
-                          onChange={(e) =>
-                            onUpdateAssumption('discountShare', Number(e.target.value) / 100)
-                          }
+                          scale={100}
+                          maxDecimals={1}
+                          value={inputs.assumptions.discountShare}
+                          onCommit={(v) => {
+                            if (v !== null) onUpdateAssumption('discountShare', v);
+                          }}
                         />
                         <span className="num-input__unit">%</span>
                       </div>
@@ -347,20 +366,18 @@ export function ScenarioControls({
                         Доля расходов от&nbsp;суммы чека (%&nbsp;мастера, эквайринг)
                       </label>
                       <div className="num-input-wrap">
-                        <input
+                        <DraftNumberInput
                           id="assump-s"
-                          type="number"
                           className="num-input num-input--sm"
                           min={0}
                           max={maxProportionalPct}
                           step={5}
-                          value={Math.round(report.perVisit.effectiveProportionalShare * 100)}
-                          onChange={(e) =>
-                            onUpdateAssumption(
-                              'proportionalCostShare',
-                              Number(e.target.value) / 100,
-                            )
-                          }
+                          scale={100}
+                          maxDecimals={1}
+                          value={report.perVisit.effectiveProportionalShare}
+                          onCommit={(v) => {
+                            if (v !== null) onUpdateAssumption('proportionalCostShare', v);
+                          }}
                         />
                         <span className="num-input__unit">%</span>
                       </div>
@@ -377,120 +394,155 @@ export function ScenarioControls({
                         Постоянные расходы/мес (необязательно)
                       </label>
                       <div className="num-input-wrap">
-                        <input
+                        <DraftNumberInput
                           id="assump-fixed"
-                          type="number"
                           className="num-input"
                           min={0}
                           max={50000000}
                           step={10000}
+                          maxDecimals={0}
+                          allowEmpty
                           placeholder="—"
-                          value={inputs.assumptions.fixedCostsMonthly ?? ''}
-                          onChange={(e) =>
-                            onUpdateAssumption(
-                              'fixedCostsMonthly',
-                              e.target.value === '' ? null : Number(e.target.value),
-                            )
+                          value={inputs.assumptions.fixedCostsMonthly}
+                          onCommit={(v) =>
+                            onUpdateAssumption('fixedCostsMonthly', v === null ? null : Math.round(v))
                           }
                         />
                         <span className="num-input__unit">₽</span>
                       </div>
                     </div>
-                    <p className="assumption-item__note">
-                      При заполнении покажем операционный результат до&nbsp;налогов.
-                    </p>
+                    {report.operatingProfit ? (
+                      <p className="assumption-item__note tnum" style={{ color: 'var(--text)' }}>
+                        Операционный результат до&nbsp;налогов:{' '}
+                        <strong>
+                          {formatRub(report.operatingProfit.baselineMonthly, { approx: true })} →{' '}
+                          <span
+                            className={
+                              report.operatingProfit.projectedMonthly >= 0
+                                ? 'val-accent'
+                                : 'val-loss'
+                            }
+                          >
+                            {report.operatingProfit.turnsPositive
+                              ? `выход в плюс (${formatRub(report.operatingProfit.projectedMonthly, { approx: true })})`
+                              : formatRub(report.operatingProfit.projectedMonthly, { approx: true })}
+                          </span>
+                        </strong>
+                      </p>
+                    ) : (
+                      <p className="assumption-item__note">
+                        При заполнении покажем операционный результат до&nbsp;налогов на&nbsp;всех
+                        экранах.
+                      </p>
+                    )}
                   </div>
 
                   <div className="assumption-item">
                     <div className="assumption-item__row">
                       <label htmlFor="assump-wr" className="assumption-item__label">
-                        Прирост возврата от&nbsp;Welcome-касания
+                        Прирост возврата от&nbsp;приветственного касания
                       </label>
                       <div className="num-input-wrap">
-                        <input
+                        <DraftNumberInput
                           id="assump-wr"
-                          type="number"
                           className="num-input num-input--sm"
                           min={0}
                           max={50}
                           step={1}
-                          value={Math.round(inputs.assumptions.welcomeDeltaRepeat * 100)}
-                          onChange={(e) =>
-                            onUpdateAssumption('welcomeDeltaRepeat', Number(e.target.value) / 100)
-                          }
+                          scale={100}
+                          maxDecimals={1}
+                          value={inputs.assumptions.welcomeDeltaRepeat}
+                          onCommit={(v) => {
+                            if (v !== null) onUpdateAssumption('welcomeDeltaRepeat', v);
+                          }}
                         />
                         <span className="num-input__unit">п.п.</span>
                       </div>
                     </div>
+                    <p className="assumption-item__note">
+                      Дополнительные повторные визиты сверх текущего возврата.
+                    </p>
                   </div>
 
                   <div className="assumption-item">
                     <div className="assumption-item__row">
                       <label htmlFor="assump-ua" className="assumption-item__label">
-                        Доля чеков с&nbsp;допродажей / комплексом
+                        Доп. доля чеков с&nbsp;дополнением (сверх текущей)
                       </label>
                       <div className="num-input-wrap">
-                        <input
+                        <DraftNumberInput
                           id="assump-ua"
-                          type="number"
                           className="num-input num-input--sm"
                           min={0}
                           max={100}
                           step={2}
-                          value={Math.round(inputs.assumptions.upsellAttachRate * 100)}
-                          onChange={(e) =>
-                            onUpdateAssumption('upsellAttachRate', Number(e.target.value) / 100)
-                          }
+                          scale={100}
+                          maxDecimals={1}
+                          value={inputs.assumptions.upsellAttachRate}
+                          onCommit={(v) => {
+                            if (v !== null) onUpdateAssumption('upsellAttachRate', v);
+                          }}
                         />
                         <span className="num-input__unit">%</span>
                       </div>
                     </div>
+                    <p className="assumption-item__note">
+                      Только прирост оплаченных допродаж от&nbsp;внедрения предложения, без базовых.
+                    </p>
                   </div>
 
                   <div className="assumption-item">
                     <div className="assumption-item__row">
                       <label htmlFor="assump-rz" className="assumption-item__label">
-                        Отклик спящей базы (разовая кампания)
+                        Доп. оплат из&nbsp;спящей базы (разовая кампания)
                       </label>
                       <div className="num-input-wrap">
-                        <input
+                        <DraftNumberInput
                           id="assump-rz"
-                          type="number"
                           className="num-input num-input--sm"
                           min={0}
                           max={50}
-                          step={1}
-                          value={Math.round(inputs.assumptions.reactivationRate * 100)}
-                          onChange={(e) =>
-                            onUpdateAssumption('reactivationRate', Number(e.target.value) / 100)
-                          }
+                          step={0.5}
+                          scale={100}
+                          maxDecimals={1}
+                          value={inputs.assumptions.reactivationRate}
+                          onCommit={(v) => {
+                            if (v !== null) onUpdateAssumption('reactivationRate', v);
+                          }}
                         />
                         <span className="num-input__unit">%</span>
                       </div>
                     </div>
+                    <p className="assumption-item__note">
+                      Оплаченные визиты сверх обычных возвратов (шаг&nbsp;0,5&nbsp;%).
+                    </p>
                   </div>
 
                   <div className="assumption-item">
                     <div className="assumption-item__row">
                       <label htmlFor="assump-rf" className="assumption-item__label">
-                        Новых клиентов по&nbsp;сарафану на&nbsp;100 клиентов
+                        Доп. оплат по&nbsp;рекомендации на&nbsp;100 клиентов
                       </label>
                       <div className="num-input-wrap">
-                        <input
+                        <DraftNumberInput
                           id="assump-rf"
-                          type="number"
                           className="num-input num-input--sm"
                           min={0}
                           max={50}
                           step={1}
-                          value={Math.round(inputs.assumptions.referralRate * 100)}
-                          onChange={(e) =>
-                            onUpdateAssumption('referralRate', Number(e.target.value) / 100)
-                          }
+                          scale={100}
+                          maxDecimals={1}
+                          value={inputs.assumptions.referralRate}
+                          onCommit={(v) => {
+                            if (v !== null) onUpdateAssumption('referralRate', v);
+                          }}
                         />
                         <span className="num-input__unit">чел.</span>
                       </div>
                     </div>
+                    <p className="assumption-item__note">
+                      Новые платящие клиенты сверх текущего сарафана.
+                    </p>
                   </div>
                 </div>
               </div>
@@ -531,7 +583,7 @@ export function ScenarioControls({
               {formatRub(report.totalFirstCohortDelta, { signed: true, approx: true })}
             </p>
             <p className="sticky-rail__sub tnum">
-              первая когорта{' '}
+              первая когорта (с разовым возвратом){' '}
               {report.monthlyDeltaPct !== null &&
                 `(${formatPct(report.monthlyDeltaPct, { signed: true, decimals: 0 })})`}
               <br />

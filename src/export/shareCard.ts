@@ -1,4 +1,5 @@
 import type { ShareCardModel } from '../contracts';
+import { formatInt } from '../core/format';
 
 const CARD_WIDTH = 1080;
 const CARD_HEIGHT = 1350;
@@ -67,35 +68,35 @@ export async function renderShareCardCanvas(
   // Oversized stat hero
   const bigStat =
     model.lossSharePct !== null
-      ? `${model.lossSharePct}\u00A0%`
-      : `${model.discountPct}\u00A0%`;
+      ? `${formatInt(model.lossSharePct)}\u00A0%`
+      : `${formatInt(model.discountPct)}\u00A0%`;
 
   ctx.fillStyle = '#fff6ec';
-  ctx.font = '600 176px "Cormorant Garamond", Georgia, serif';
-  ctx.fillText(bigStat, 92, 412);
+  ctx.font = '600 168px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText(bigStat, 92, 396);
 
   // Primary headline fact
   ctx.fillStyle = '#fff6ec';
-  ctx.font = '600 54px "Cormorant Garamond", Georgia, serif';
-  const headLines = wrapLines(ctx, model.headlineFact, CARD_WIDTH - 192, 3);
-  let y = 496;
+  ctx.font = '600 50px "Cormorant Garamond", Georgia, serif';
+  const headLines = wrapLines(ctx, model.headlineFact, CARD_WIDTH - 192, 2);
+  let y = 472;
   for (const line of headLines) {
     ctx.fillText(line, 96, y);
-    y += 66;
+    y += 58;
   }
 
   // Sub-fact
   ctx.fillStyle = '#c4b4a5';
-  ctx.font = '400 28px Inter, -apple-system, sans-serif';
+  ctx.font = '400 26px Inter, -apple-system, sans-serif';
   const subLines = wrapLines(ctx, model.subFact, CARD_WIDTH - 192, 3);
-  y += 18;
+  y += 14;
   for (const line of subLines) {
     ctx.fillText(line, 96, y);
-    y += 40;
+    y += 36;
   }
 
   // Divider hairline
-  const boxY = Math.max(y + 42, 760);
+  const boxY = Math.max(y + 20, 668);
   ctx.strokeStyle = 'rgba(255, 246, 236, 0.14)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -104,8 +105,9 @@ export async function renderShareCardCanvas(
   ctx.stroke();
 
   // Structured KPI rows inside elevated warm surface
-  const cardTop = boxY + 34;
-  const cardHeight = model.mode === 'with-rubles' ? 320 : 250;
+  const cardTop = boxY + 22;
+  const rowStep = 50;
+  const cardHeight = model.mode === 'with-rubles' ? 306 : 206;
   ctx.fillStyle = '#181412';
   ctx.fillRect(96, cardTop, CARD_WIDTH - 192, cardHeight);
   ctx.strokeStyle = '#645448';
@@ -113,73 +115,87 @@ export async function renderShareCardCanvas(
   ctx.strokeRect(96, cardTop, CARD_WIDTH - 192, cardHeight);
 
   const drawRow = (label: string, value: string, rowY: number, accent = false) => {
-    ctx.fillStyle = 'rgba(248, 245, 239, 0.68)';
-    ctx.font = '400 24px Inter, -apple-system, sans-serif';
+    ctx.fillStyle = 'rgba(248, 245, 239, 0.72)';
+    ctx.font = '400 23px Inter, -apple-system, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(label, 132, rowY);
+    ctx.fillText(label, 130, rowY);
 
     ctx.fillStyle = accent ? '#ff9b43' : '#fff6ec';
-    ctx.font = '600 28px Inter, -apple-system, sans-serif';
+    ctx.font = '600 26px Inter, -apple-system, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(value, CARD_WIDTH - 132, rowY);
+    ctx.fillText(value, CARD_WIDTH - 130, rowY);
     ctx.textAlign = 'left';
   };
 
-  let rowY = cardTop + 62;
+  let rowY = cardTop + 50;
   drawRow(
     'Скидка и маржинальность',
-    `${model.discountPct}\u00A0% при марже ${model.marginPct}\u00A0%`,
+    `${model.discountPctLabel} при марже ${model.marginPctLabel}`,
     rowY,
   );
-  rowY += 58;
+  rowY += rowStep;
+  const liftDisplay =
+    model.requiredLiftPct === null
+      ? model.discountBreaksEvenZero
+        ? 'В ноль (не отбить)'
+        : 'В минус'
+      : model.requiredLiftPct > 1000
+        ? '>+1\u00A0000\u00A0%'
+        : `+${formatInt(model.requiredLiftPct)}\u00A0%`;
   drawRow(
     'Нужно больше продаж, чтобы отбить скидку',
-    model.requiredLiftPct !== null ? `+${model.requiredLiftPct}\u00A0%` : 'В минус',
+    liftDisplay,
     rowY,
     true,
   );
-  rowY += 58;
+  rowY += rowStep;
   drawRow(
     'Порог при замене скидки на комплимент',
     model.minRetainedOf100 !== null
-      ? `${model.minRetainedOf100} из 100 клиентов`
+      ? `${formatInt(model.minRetainedOf100)} из 100 клиентов`
       : 'См. расчёт',
     rowY,
   );
 
   if (model.mode === 'with-rubles') {
-    rowY += 58;
+    rowY += rowStep;
     drawRow(
-      'Уходит на скидки / потенциал 12 когорт',
-      `${model.monthlyDiscountDrainFormatted} / ${model.twelveCohortPotentialFormatted}`,
+      'Уходит на скидки в месяц',
+      `${model.monthlyDiscountDrainFormatted}/мес`,
+      rowY,
+    );
+    rowY += rowStep;
+    drawRow(
+      'Потенциал 5 механик (12 когорт)',
+      model.twelveCohortPotentialFormatted,
       rowY,
       true,
     );
   }
 
   // Top lever callout
-  const leverY = cardTop + cardHeight + 56;
+  const leverY = cardTop + cardHeight + 40;
   ctx.fillStyle = '#ff9b43';
-  ctx.font = '600 20px Inter, -apple-system, sans-serif';
+  ctx.font = '600 19px Inter, -apple-system, sans-serif';
   ctx.fillText('ТОЧКА РОСТА № 1 БЕЗ РЕКЛАМЫ И СКИДОК', 96, leverY);
 
   ctx.fillStyle = '#fff6ec';
-  ctx.font = '600 32px Inter, -apple-system, sans-serif';
+  ctx.font = '600 30px Inter, -apple-system, sans-serif';
   const leverLines = wrapLines(ctx, model.topLeverTitle, CARD_WIDTH - 192, 2);
-  let ly = leverY + 44;
+  let ly = leverY + 38;
   for (const line of leverLines) {
     ctx.fillText(line, 96, ly);
-    ly += 40;
+    ly += 36;
   }
 
   // Footer
-  ctx.fillStyle = 'rgba(248, 245, 239, 0.52)';
+  ctx.fillStyle = 'rgba(248, 245, 239, 0.58)';
   ctx.font = '500 22px Inter, -apple-system, sans-serif';
-  ctx.fillText(model.footerLabel, 96, CARD_HEIGHT - 96);
+  ctx.fillText(model.footerLabel, 96, CARD_HEIGHT - 84);
 
   ctx.fillStyle = '#ff7900';
   ctx.textAlign = 'right';
-  ctx.fillText('svpanov.ru', CARD_WIDTH - 96, CARD_HEIGHT - 96);
+  ctx.fillText('svpanov.ru', CARD_WIDTH - 96, CARD_HEIGHT - 84);
   ctx.textAlign = 'left';
 
   return canvas;

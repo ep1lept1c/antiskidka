@@ -1,13 +1,58 @@
 import { STUDIO_MECHANICS } from '../content/mechanics';
 import { getPreset } from '../content/presets';
 import type { ActionKit, FinancialReport, ScenarioInputs } from '../contracts';
+import { generateActionKit } from '../core/actionKit';
 import { formatInt, formatPct, formatRub } from '../core/format';
 
 const change = (amount: number) => formatRub(amount, { signed: true });
 const percent = (value: number | null) => formatPct(value, { decimals: 1 });
-const volume = (value: number | null) => value === null ? 'Объёмом не окупить' : percent(value);
+const volume = (value: number | null) =>
+  value === null ? 'Объёмом не окупить' : percent(value);
 
-export function buildMarkdownReport(inputs: ScenarioInputs, report: FinancialReport, kit: ActionKit): string {
+/** Private-safe export containing ONLY the niche, 7-day plan, and 5 ready scripts (no financial totals or counts). */
+export function buildPlanAndScriptsMarkdown(
+  inputs: ScenarioInputs,
+  report: FinancialReport,
+): string {
+  const safeKit = generateActionKit(inputs, report, { privateSafe: true });
+  const lines = [
+    `# План на 7 дней и скрипты · ${getPreset(inputs.niche).name}`,
+    '',
+    `## ${safeKit.focusHeadline}`,
+    '',
+  ];
+  for (const day of safeKit.days) {
+    lines.push(
+      `### ${day.dayLabel} · ${day.title}`,
+      '',
+      day.detail,
+      '',
+      `**Результат**\u00A0— ${day.deliverable}.`,
+      '',
+    );
+  }
+  lines.push('## 5 готовых скриптов', '');
+  for (const script of safeKit.scripts) {
+    const studio = STUDIO_MECHANICS[script.mechanicSlug];
+    lines.push(
+      `### ${script.title}`,
+      '',
+      `${script.channel} · ${script.context}`,
+      '',
+      `> ${script.text}`,
+      '',
+      `[${studio.title}](${studio.url})`,
+      '',
+    );
+  }
+  return lines.join('\n');
+}
+
+export function buildMarkdownReport(
+  inputs: ScenarioInputs,
+  report: FinancialReport,
+  kit: ActionKit,
+): string {
   const { sanitizedInputs: x, perVisit: visit, retention, operatingProfit } = report;
   const a = x.assumptions;
   const lines = [
@@ -15,11 +60,11 @@ export function buildMarkdownReport(inputs: ScenarioInputs, report: FinancialRep
     '',
     '## Исходные данные',
     '',
-    `- Новых клиентов за месяц — ${formatInt(x.newClients)}. Полный чек — ${formatRub(x.avgCheck)}.`,
-    `- Маржинальность — ${percent(x.marginRate)}. Вероятность одного повторного визита по полной цене — ${percent(x.repeatRate)}.`,
-    `- Скидку ${percent(x.discountRate)} получают ${percent(a.discountShare)} новых клиентов. Доля расходов, зависящих от цены, — ${percent(a.proportionalCostShare)}.`,
-    `- Себестоимость подарка — ${formatRub(a.giftCost)}. Оценка ценности для клиента — ${formatRub(a.giftPerceivedValue)}.`,
-    `- Спящая база — ${formatInt(x.dormantBase)}. Ожидаемая выручка когорты до изменений — ${formatRub(report.estimatedMonthlyRevenue)}.`,
+    `- Новых клиентов за месяц\u00A0— ${formatInt(x.newClients)}. Полный чек\u00A0— ${formatRub(x.avgCheck)}.`,
+    `- Маржинальность\u00A0— ${percent(x.marginRate)}. Вероятность одного повторного визита по полной цене\u00A0— ${percent(x.repeatRate)}.`,
+    `- Скидку ${percent(x.discountRate)} получают ${percent(a.discountShare)} новых клиентов. Доля расходов, зависящих от цены,\u00A0— ${percent(a.proportionalCostShare)}.`,
+    `- Себестоимость подарка\u00A0— ${formatRub(a.giftCost)}. Оценка ценности для клиента\u00A0— ${formatRub(a.giftPerceivedValue)}.`,
+    `- Спящая база\u00A0— ${formatInt(x.dormantBase)}. Ожидаемая выручка когорты до изменений\u00A0— ${formatRub(report.estimatedMonthlyRevenue)}.`,
     '',
     '## Экономика одного визита',
     '',
@@ -35,13 +80,36 @@ export function buildMarkdownReport(inputs: ScenarioInputs, report: FinancialRep
     '',
   ];
   const min = retention.minRetainedClients;
-  if (!x.discountRate || !retention.discountedClientsCount) {
+  if (retention.expectedAffectedClients <= 0) {
     lines.push('В этой когорте нет клиентов по акции.');
+  } else if (retention.reducesLossOnly) {
+    lines.push(
+      'Оба варианта убыточны на визите, но комплимент сокращает убыток по сравнению со скидкой.',
+    );
+    lines.push(
+      '',
+      `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`,
+    );
+  } else if (retention.alwaysProfitable) {
+    lines.push('Подарок выгоднее при любом удержании, поскольку скидка уже уводит визит в минус.');
+    lines.push(
+      '',
+      `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`,
+    );
+  } else if (min === null) {
+    lines.push('При такой себестоимости подарка нет достижимого порога удержания.');
+    lines.push(
+      '',
+      `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`,
+    );
   } else {
-    lines.push(min === null
-      ? 'При такой себестоимости подарка нет достижимого порога удержания.'
-      : `Чтобы сохранить маржинальный доход с учётом повторного визита, достаточно удержать ${formatInt(min)} из ${formatInt(retention.discountedClientsCount)} клиентов по акции.`);
-    lines.push('', `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`);
+    lines.push(
+      `Чтобы сохранить маржинальный доход с учётом повторного визита, достаточно удержать ${formatInt(min)} из ${formatInt(retention.discountedClientsCount)} клиентов по акции.`,
+    );
+    lines.push(
+      '',
+      `При удержании ${percent(a.retentionShare)} изменение составит ${change(retention.deltaAtCurrentRetention)} за когорту.`,
+    );
   }
   lines.push(
     '',
@@ -50,32 +118,62 @@ export function buildMarkdownReport(inputs: ScenarioInputs, report: FinancialRep
     '| Маржинальный доход | Первая когорта | 12 когорт |',
     '| --- | ---: | ---: |',
     `| До изменений | ${formatRub(report.baselineMonthlyContribution)} | ${formatRub(report.baselineTwelveCohortContribution)} |`,
-    ...report.waterfall.map((step) =>
-      `| ${step.label}${step.enabled ? '' : ' (выкл.)'} | ${change(step.deltaMonthly)} | ${change(step.deltaAnnual)} |`),
+    ...report.waterfall.map(
+      (step) =>
+        `| ${step.label}${step.enabled ? '' : ' (выкл.)'} | ${change(step.deltaMonthly)} | ${change(step.deltaAnnual)} |`,
+    ),
     `| **Изменение** | **${change(report.totalFirstCohortDelta)}** | **${change(report.totalTwelveCohortDelta)}** |`,
     `| **После изменений** | **${formatRub(report.projectedMonthlyContribution)}** | **${formatRub(report.projectedTwelveCohortContribution)}** |`,
     '',
     'Кампания по спящей базе учтена один раз. Для остальных шагов после замены скидки учитывается доля оставшихся клиентов.',
   );
   if (operatingProfit) {
-    lines.push('', `При постоянных расходах ${formatRub(operatingProfit.fixedCostsMonthly)} в месяц операционная прибыль изменится с ${formatRub(operatingProfit.baselineMonthly)} до ${formatRub(operatingProfit.projectedMonthly)}.`);
+    lines.push(
+      '',
+      `При постоянных расходах ${formatRub(operatingProfit.fixedCostsMonthly)} в месяц операционная прибыль изменится с ${formatRub(operatingProfit.baselineMonthly)} до ${formatRub(operatingProfit.projectedMonthly)}.`,
+    );
   }
-  lines.push('', '## Приоритеты для проверки', '',
-    'Каждый вариант рассчитан отдельно относительно исходного сценария за 12 когорт. Эти суммы нельзя складывать.', '');
+  lines.push(
+    '',
+    '## Приоритеты для проверки',
+    '',
+    'Каждый вариант рассчитан отдельно относительно исходного сценария за 12 когорт. Эти суммы нельзя складывать.',
+    '',
+  );
   for (const item of report.rankedOpportunities) {
     const detail = item.disabledReason ?? item.assumptionSummary;
-    lines.push(`- **${item.title}** — ${change(item.standaloneTwelveCohortDelta)}. ${detail}.`);
+    lines.push(`- **${item.title}**\u00A0— ${change(item.standaloneTwelveCohortDelta)}. ${detail}.`);
   }
   lines.push('', '## План на 7 дней', '', kit.focusHeadline, '');
   for (const day of kit.days) {
-    lines.push(`### ${day.dayLabel} · ${day.title}`, '', day.detail, '', `**Результат** — ${day.deliverable}.`, '');
+    lines.push(
+      `### ${day.dayLabel} · ${day.title}`,
+      '',
+      day.detail,
+      '',
+      `**Результат**\u00A0— ${day.deliverable}.`,
+      '',
+    );
   }
   lines.push('## 5 готовых скриптов', '');
   for (const script of kit.scripts) {
     const studio = STUDIO_MECHANICS[script.mechanicSlug];
-    lines.push(`### ${script.title}`, '', `${script.channel} · ${script.context}`, '',
-      `> ${script.text}`, '', `[${studio.title}](${studio.url})`, '');
+    lines.push(
+      `### ${script.title}`,
+      '',
+      `${script.channel} · ${script.context}`,
+      '',
+      `> ${script.text}`,
+      '',
+      `[${studio.title}](${studio.url})`,
+      '',
+    );
   }
-  lines.push('---', '', 'Оценка основана на введённых допущениях. Сверьте её с фактическими оплатами и расходами.', '');
+  lines.push(
+    '---',
+    '',
+    'Оценка основана на введённых допущениях. Сверьте её с фактическими оплатами и расходами.',
+    '',
+  );
   return lines.join('\n');
 }

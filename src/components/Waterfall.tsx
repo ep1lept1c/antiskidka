@@ -9,12 +9,21 @@ interface WaterfallProps {
 interface BarDatum {
   key: string;
   label: string;
+  shortLabel: string;
   start: number;
   end: number;
   delta: number;
   kind: 'base' | 'step' | 'total';
   isOneTime?: boolean;
 }
+
+const SHORT_STEP_LABELS: Record<string, string> = {
+  gift: 'Подарок',
+  welcome: '2-й визит',
+  upsell: 'Допродажа',
+  referral: 'Сарафан',
+  reactivation: 'Спящие',
+};
 
 export function Waterfall({ report, horizon }: WaterfallProps) {
   const baseVal =
@@ -33,6 +42,7 @@ export function Waterfall({ report, horizon }: WaterfallProps) {
     {
       key: 'base',
       label: 'Сейчас',
+      shortLabel: 'Сейчас',
       start: 0,
       end: baseVal,
       delta: baseVal,
@@ -43,6 +53,7 @@ export function Waterfall({ report, horizon }: WaterfallProps) {
       .map((s) => ({
         key: s.id,
         label: s.label,
+        shortLabel: SHORT_STEP_LABELS[s.id] ?? s.label,
         start: horizon === 'annual' ? s.startAnnual : s.startMonthly,
         end: horizon === 'annual' ? s.endAnnual : s.endMonthly,
         delta: horizon === 'annual' ? s.deltaAnnual : s.deltaMonthly,
@@ -52,6 +63,7 @@ export function Waterfall({ report, horizon }: WaterfallProps) {
     {
       key: 'total',
       label: 'С механиками',
+      shortLabel: 'Итог',
       start: 0,
       end: finalVal,
       delta: finalVal,
@@ -174,7 +186,7 @@ export function Waterfall({ report, horizon }: WaterfallProps) {
                 fontSize="11.5"
                 fontFamily="Inter, sans-serif"
               >
-                {bar.label}
+                {bar.shortLabel}
               </text>
               {bar.isOneTime && (
                 <text
@@ -240,7 +252,13 @@ export function Waterfall({ report, horizon }: WaterfallProps) {
           {bars.map((b) => (
             <tr key={b.key}>
               <td>{b.label}</td>
-              <td>{formatRub(b.delta, { signed: b.kind === 'step' })}</td>
+              <td>
+                {b.kind === 'base'
+                  ? '—'
+                  : b.kind === 'total'
+                    ? formatRub(totalDelta, { signed: true })
+                    : formatRub(b.delta, { signed: true })}
+              </td>
               <td>{formatRub(b.end)}</td>
             </tr>
           ))}

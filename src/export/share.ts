@@ -5,9 +5,13 @@ export function buildTelegramShareUrl(targetUrl: string, text: string): string {
   return `https://t.me/share/url?${params.toString()}`;
 }
 
-export function buildAbsoluteUrlWithHash(hash: string): string {
+export function buildAbsoluteUrlWithHash(
+  hash: string,
+  options?: { stripQuery?: boolean },
+): string {
   const cleanHash = hash.startsWith('#') ? hash : `#${hash}`;
-  const base = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+  const query = options?.stripQuery ? '' : window.location.search;
+  const base = `${window.location.origin}${window.location.pathname}${query}`;
   return `${base}${cleanHash}`;
 }
 

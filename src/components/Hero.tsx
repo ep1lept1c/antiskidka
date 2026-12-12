@@ -1,5 +1,6 @@
 import type { FinancialReport, NicheId, NichePreset, ScenarioInputs } from '../contracts';
 import { formatPct, formatRub } from '../core/format';
+import { DraftNumberInput } from './DraftNumberInput';
 
 interface HeroProps {
   inputs: ScenarioInputs;
@@ -7,8 +8,8 @@ interface HeroProps {
   presets: readonly NichePreset[];
   isCustomEdited: boolean;
   onSelectNiche: (niche: NicheId) => void;
-  onChangeDiscountPct: (pct: number) => void;
-  onChangeMarginPct: (pct: number) => void;
+  onChangeDiscountRate: (rate: number) => void;
+  onChangeMarginRate: (rate: number) => void;
   onScrollToInputs: () => void;
   onScrollToRetention: () => void;
 }
@@ -19,13 +20,11 @@ export function Hero({
   presets,
   isCustomEdited,
   onSelectNiche,
-  onChangeDiscountPct,
-  onChangeMarginPct,
+  onChangeDiscountRate,
+  onChangeMarginRate,
   onScrollToInputs,
   onScrollToRetention,
 }: HeroProps) {
-  const discountPct = Math.round(inputs.discountRate * 100);
-  const marginPct = Math.round(inputs.marginRate * 100);
   const { perVisit } = report;
 
   const lossShareText = formatPct(perVisit.lossShare, { decimals: 0 });
@@ -41,33 +40,39 @@ export function Hero({
       <div className="container">
         <div className="hero-grid">
           <div>
-            <p className="eyebrow">01 — Реальная цена скидки</p>
+            <p className="eyebrow">01&nbsp;— Реальная цена скидки</p>
             <h1 id="hero-title" className="hero-sentence">
               Скидка{' '}
               <span className="hero-inline-chip">
-                <input
-                  type="number"
+                <DraftNumberInput
                   className="hero-inline-input"
-                  aria-label="Процент скидки"
+                  ariaLabel="Процент скидки"
                   min={0}
                   max={50}
                   step={1}
-                  value={discountPct}
-                  onChange={(e) => onChangeDiscountPct(Number(e.target.value))}
+                  scale={100}
+                  maxDecimals={1}
+                  value={inputs.discountRate}
+                  onCommit={(v) => {
+                    if (v !== null) onChangeDiscountRate(v);
+                  }}
                 />
                 <span>%</span>
               </span>{' '}
               при марже{' '}
               <span className="hero-inline-chip">
-                <input
-                  type="number"
+                <DraftNumberInput
                   className="hero-inline-input"
-                  aria-label="Маржинальность в процентах"
+                  ariaLabel="Маржинальность в процентах"
                   min={5}
                   max={95}
                   step={1}
-                  value={marginPct}
-                  onChange={(e) => onChangeMarginPct(Number(e.target.value))}
+                  scale={100}
+                  maxDecimals={1}
+                  value={inputs.marginRate}
+                  onCommit={(v) => {
+                    if (v !== null) onChangeMarginRate(v);
+                  }}
                 />
                 <span>%</span>
               </span>{' '}
@@ -76,16 +81,22 @@ export function Hero({
                   сохраняет <span className="hero-emphasis-accent">100&nbsp;%</span> маржинального
                   дохода с&nbsp;визита.
                 </>
+              ) : perVisit.discountBreaksEvenZero ? (
+                <>
+                  обнуляет маржинальный доход с&nbsp;чека{' '}
+                  <span className="hero-emphasis-loss">в&nbsp;ноль</span>&nbsp;— объёмом её
+                  не&nbsp;отбить.
+                </>
               ) : perVisit.discountMakesLoss ? (
                 <>
                   уводит каждый чек со&nbsp;скидкой{' '}
-                  <span className="hero-emphasis-loss">в&nbsp;минус</span> — объёмом её
+                  <span className="hero-emphasis-loss">в&nbsp;минус</span>&nbsp;— объёмом её
                   не&nbsp;отбить.
                 </>
               ) : (
                 <>
                   забирает <span className="hero-emphasis-loss">{lossShareText}</span>{' '}
-                  маржинального дохода с&nbsp;визита — чтобы отбить, нужно на{' '}
+                  маржинального дохода с&nbsp;визита&nbsp;— чтобы отбить, нужно на{' '}
                   <span className="hero-emphasis-accent">{liftText}</span> больше клиентов.
                 </>
               )}
@@ -141,8 +152,8 @@ export function Hero({
                 {formatRub(report.annualDiscountDrain, { approx: true, compact: true })}
               </p>
               <p className="ledger-metric__meta tnum">
-                ≈&nbsp;{formatRub(report.monthlyDiscountDrain, { approx: true })}/мес из
-                маржинального дохода
+                {formatRub(report.monthlyDiscountDrain, { approx: true })}/мес из маржинального
+                дохода
               </p>
             </div>
 

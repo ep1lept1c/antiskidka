@@ -127,7 +127,7 @@ describe('Cohorts and opportunities', () => {
     expect(report.levers.gift.monthlyCohortDelta).toBeCloseTo(6.5 * (0.5 * (930 + 997.5) - (600 + 997.5)));
   });
 
-  it('does not shrink traffic without a current promotion', () => {
+  it('does not shrink traffic without a current promotion and reports zero affected clients (P2.6)', () => {
     for (const key of ['discountRate', 'discountShare'] as const) {
       const inputs = salon();
       if (key === 'discountRate') inputs.discountRate = 0;
@@ -135,9 +135,74 @@ describe('Cohorts and opportunities', () => {
       inputs.assumptions.retentionShare = 0;
       const report = calculateReport(inputs);
       expect(report.retention.thresholdRatio).toBeNull();
+      expect(report.retention.discountedClientsCount).toBe(0);
+      expect(report.retention.expectedAffectedClients).toBe(0);
       expect(report.levers.gift).toMatchObject({ isApplicable: false, standaloneMonthlyDelta: 0, monthlyCohortDelta: 0 });
       expect(report.effectiveCohortClients).toBe(100);
     }
+  });
+
+  it('handles floating-point zero contribution and boundary ratios cleanly (P1.2)', () => {
+    const zeroCase = salon();
+    zeroCase.marginRate = 0.17;
+    zeroCase.discountRate = 0.2;
+    zeroCase.assumptions.proportionalCostShare = 0.15;
+    zeroCase.repeatRate = 0;
+    const zeroReport = calculateReport(zeroCase);
+    expect(zeroReport.perVisit.discountedContribution).toBe(0);
+    expect(zeroReport.perVisit.discountMakesLoss).toBe(true);
+    expect(zeroReport.perVisit.discountBreaksEvenZero).toBe(true);
+    expect(zeroReport.perVisit.requiredVolumeLift).toBeNull();
+    expect(zeroReport.retention.minRetainedClients).toBe(0);
+    expect(zeroReport.retention.alwaysProfitable).toBe(true);
+
+    const equalCost = salon();
+    equalCost.marginRate = 0.05;
+    equalCost.discountRate = 0.2;
+    equalCost.assumptions.proportionalCostShare = 0.8;
+    equalCost.assumptions.giftCost = 120;
+    const eqReport = calculateReport(equalCost);
+    expect(eqReport.retention.thresholdRatio).toBe(1);
+    expect(eqReport.retention.impossibleToBreakEven).toBe(false);
+    expect(eqReport.retention.minRetainedClients).toBe(100);
+  });
+
+  it('classifies negative retention denominators as loss-reducing instead of impossible (P1.4)', () => {
+    const inputs = { ...salon(), avgCheck: 2000, marginRate: 0.2, discountRate: 0.4, repeatRate: 0 };
+    inputs.assumptions.giftCost = 600;
+    const report = calculateReport(inputs);
+    expect(report.perVisit.discountedContribution).toBe(-400);
+    expect(report.perVisit.giftContribution).toBe(-200);
+    expect(report.retention.thresholdRatio).toBeNull();
+    expect(report.retention.reducesLossOnly).toBe(true);
+    expect(report.retention.impossibleToBreakEven).toBe(false);
+    expect(report.retention.alwaysProfitable).toBe(true);
+    expect(report.retention.deltaAtCurrentRetention).toBe(20000);
+  });
+
+  it('normalizes fractional cohort counts and reports current-cohort incremental effect for disabled levers (P2.6, P2.8)', () => {
+    const frac = salon();
+    frac.newClients = 90;
+    frac.assumptions.discountShare = 0.35;
+    const fracReport = calculateReport(frac);
+    expect(fracReport.retention.expectedAffectedClients).toBe(31.5);
+    expect(fracReport.retention.discountedClientsCount).toBe(32);
+
+    const tiny = salon();
+    tiny.newClients = 5;
+    tiny.assumptions.discountShare = 0.05;
+    const tinyReport = calculateReport(tiny);
+    expect(tinyReport.retention.expectedAffectedClients).toBe(0.25);
+    expect(tinyReport.levers.gift.isApplicable).toBe(true);
+
+    const zeroRet = salon();
+    zeroRet.assumptions.retentionShare = 0;
+    zeroRet.enabledLevers.upsell = false;
+    const zeroRetReport = calculateReport(zeroRet);
+    expect(zeroRetReport.effectiveCohortClients).toBe(0);
+    expect(zeroRetReport.levers.upsell.standaloneTwelveCohortDelta).toBe(96000);
+    expect(zeroRetReport.levers.upsell.incrementalIfEnabledMonthly).toBe(0);
+    expect(zeroRetReport.levers.upsell.incrementalIfEnabledTwelve).toBe(0);
   });
 
   it('handles the retention endpoints, a prohibitive gift and a nonpositive denominator', () => {
@@ -237,6 +302,7 @@ describe('Input boundaries and invariants', () => {
         reactivationRate: amount('reactivationRate'), reactivationCostPerContact: amount('reactivationCostPerContact'),
         referralRate: amount('referralRate'), referralCostPerClient: amount('referralCostPerClient'),
         fixedCostsMonthly: fc.option(amount('fixedCostsMonthly')),
+        selectedRewriteId: fc.constant(null),
       }),
       enabledLevers: fc.record({
         gift: fc.boolean(), welcome: fc.boolean(), upsell: fc.boolean(), referral: fc.boolean(), reactivation: fc.boolean(),

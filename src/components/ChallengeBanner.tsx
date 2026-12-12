@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ChallengeQuestion } from '../contracts';
+import { formatInt } from '../core/format';
 
 interface ChallengeBannerProps {
   question: ChallengeQuestion;
@@ -20,7 +21,7 @@ export function ChallengeBanner({
     <aside className="challenge-banner" aria-label="Финансовый вопрос от коллеги">
       <div className="container">
         <p className="challenge-banner__eyebrow">
-          Вам переслали Антискидку — проверка интуиции за 15 секунд
+          Вам переслали Антискидку&nbsp;— проверка интуиции за&nbsp;15&nbsp;секунд
         </p>
         <h2 className="challenge-banner__prompt">{question.prompt}</h2>
 
@@ -42,7 +43,7 @@ export function ChallengeBanner({
                 onClick={() => setPicked(opt)}
                 aria-pressed={picked === opt}
               >
-                {opt}
+                {formatInt(opt)}
               </button>
             );
           })}
@@ -61,7 +62,9 @@ export function ChallengeBanner({
           <div className="challenge-reveal">
             <p className="challenge-reveal__text">
               <strong>
-                {isCorrect ? 'Точно в цель!' : `Правильный ответ — ${question.correctVisits}.`}
+                {isCorrect
+                  ? 'Точно в цель!'
+                  : `Правильный ответ\u00A0— ${formatInt(question.correctVisits)}.`}
               </strong>{' '}
               {question.revealText}
             </p>

@@ -4,6 +4,21 @@
     margin: 14mm;
   }
 
+  :root {
+    --bg-0: #ffffff;
+    --bg-1: #ffffff;
+    --bg-2: #f8f5f1;
+    --bg-3: #f2ede7;
+    --text-head: #141210;
+    --text: #141210;
+    --text-secondary: #2e2924;
+    --text-muted: #463f39;
+    --text-faint: #575049;
+    --line: #d4ccc3;
+    --line-mid: #bfb6ac;
+    --line-strong: #9c9186;
+  }
+
   html,
   body {
     background: #ffffff !important;
@@ -42,34 +57,42 @@
   .waterfall-card,
   .script-card,
   .rewrite-pane,
-  .boundary-card {
+  .boundary-card,
+  .day-item {
     background: #ffffff !important;
-    border: 1px solid #cfc6bc !important;
+    border-color: #cfc6bc !important;
     color: #141210 !important;
   }
 
   h1,
   h2,
   h3,
+  p,
+  span,
+  td,
+  th,
+  strong,
   .section__title,
   .hero-sentence,
   .retention-headline,
   .ledger-metric__value,
   .script-card__title,
-  .lever-card__title {
+  .lever-card__title,
+  .day-item__title {
     color: #141210 !important;
   }
 
   .val-accent,
   .hero-emphasis-accent,
-  .ledger-metric__value--accent {
-    color: #b85000 !important;
+  .ledger-metric__value--accent,
+  .waterfall-card__total {
+    color: #9e4400 !important;
   }
 
   .val-loss,
   .hero-emphasis-loss,
   .ledger-metric__value--loss {
-    color: #a63218 !important;
+    color: #992d14 !important;
   }
 
   .script-card__text {
@@ -78,7 +101,17 @@
     color: #141210 !important;
   }
 
-  .day-item__body {
+  .day-item__body,
+  .day-item__body--collapsed {
     display: block !important;
+    color: #2e2924 !important;
+  }
+
+  .waterfall-svg text {
+    fill: #141210 !important;
+  }
+
+  .waterfall-svg line {
+    stroke: #8c8278 !important;
   }
 }

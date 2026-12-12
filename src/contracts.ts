@@ -70,6 +70,8 @@ export interface ScenarioAssumptions {
   referralCostPerClient: number;
   /** Optional monthly fixed costs to show operating profit context */
   fixedCostsMonthly: number | null;
+  /** Explicitly selected gift-rewrite option id for the current niche */
+  selectedRewriteId?: string | null;
 }
 
 export interface ScenarioInputs {
@@ -122,6 +124,7 @@ export const PARAM_BOUNDS = {
 export interface GiftOfferRewrite {
   id: string;
   promoLabel: string;
+  promoDiscountRate: number;
   giftTitle: string;
   giftCost: number;
   perceivedValue: number;
@@ -157,6 +160,7 @@ export interface PerVisitMetrics {
   /** Additional volume needed to break even on gift (g / H), null if H <= 0 */
   giftRequiredVolumeLift: number | null;
   discountMakesLoss: boolean;
+  discountBreaksEvenZero: boolean;
   giftMoreExpensiveThanDiscount: boolean;
 }
 
@@ -168,6 +172,8 @@ export interface RetentionPoint {
 
 export interface RetentionAnalysis {
   discountedClientsCount: number;
+  expectedAffectedClients: number;
+  expectedRetainedClients: number;
   thresholdRatio: number | null;
   minRetainedClients: number | null;
   maxAcceptableDropClients: number | null;
@@ -175,6 +181,7 @@ export interface RetentionAnalysis {
   deltaAtCurrentRetention: number;
   impossibleToBreakEven: boolean;
   alwaysProfitable: boolean;
+  reducesLossOnly: boolean;
   boundaryPoints: readonly RetentionPoint[];
 }
 
@@ -191,6 +198,9 @@ export interface LeverImpact {
   /** Incremental contribution inside the currently active scenario */
   monthlyCohortDelta: number;
   twelveCohortDelta: number;
+  /** Expected incremental impact of enabling this lever under the current retained cohort */
+  incrementalIfEnabledMonthly: number;
+  incrementalIfEnabledTwelve: number;
   /** Standalone impact vs baseline (never summed across levers) */
   standaloneMonthlyDelta: number;
   standaloneTwelveCohortDelta: number;
@@ -298,8 +308,11 @@ export type ShareCardModel =
       nicheLabel: string;
       headlineFact: string;
       subFact: string;
+      discountPctLabel: string;
+      marginPctLabel: string;
       discountPct: number;
       marginPct: number;
+      discountBreaksEvenZero: boolean;
       lossSharePct: number | null;
       requiredLiftPct: number | null;
       minRetainedOf100: number | null;
@@ -311,8 +324,11 @@ export type ShareCardModel =
       nicheLabel: string;
       headlineFact: string;
       subFact: string;
+      discountPctLabel: string;
+      marginPctLabel: string;
       discountPct: number;
       marginPct: number;
+      discountBreaksEvenZero: boolean;
       lossSharePct: number | null;
       requiredLiftPct: number | null;
       minRetainedOf100: number | null;

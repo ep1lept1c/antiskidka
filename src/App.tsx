@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type {
   ChallengePayload,
+  GiftOfferRewrite,
   LeverId,
   NicheId,
   ScenarioAssumptions,
@@ -11,6 +12,7 @@ import { buildChallengeQuestion, generateActionKit } from './core/actionKit';
 import { decodeHash, encodeScenarioHash } from './core/codec';
 import { calculateReport } from './core/finance';
 import { formatPct, formatRub } from './core/format';
+import { sanitizeScenario } from './core/validation';
 import { ActionPlan } from './components/ActionPlan';
 import { ChallengeBanner } from './components/ChallengeBanner';
 import { DiscountReceipt } from './components/DiscountReceipt';
@@ -34,135 +36,179 @@ type AppAction =
       key: keyof ScenarioAssumptions;
       value: ScenarioAssumptions[keyof ScenarioAssumptions];
     }
-  | { type: 'APPLY_GIFT_REWRITE'; giftCost: number; perceivedValue: number }
+  | { type: 'APPLY_GIFT_REWRITE'; rewrite: GiftOfferRewrite }
   | { type: 'TOGGLE_LEVER'; id: LeverId }
   | { type: 'RESET_PRESET' }
-  | { type: 'LOAD_SCENARIO'; inputs: ScenarioInputs };
+  | { type: 'LOAD_FROM_HASH'; inputs: ScenarioInputs; isCustomEdited: boolean };
 
 interface AppState {
   inputs: ScenarioInputs;
   isCustomEdited: boolean;
+  needsHashSync: boolean;
 }
 
 function reducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case 'SELECT_NICHE':
       return {
-        inputs: createInitialScenario(action.niche),
+        inputs: sanitizeScenario(createInitialScenario(action.niche)),
         isCustomEdited: false,
+        needsHashSync: false,
       };
-    case 'SET_FIELD':
+    case 'SET_FIELD': {
+      const next = sanitizeScenario({
+        ...state.inputs,
+        [action.key]: Number.isFinite(action.value) ? action.value : state.inputs[action.key],
+      });
       return {
-        inputs: {
-          ...state.inputs,
-          [action.key]: Number.isFinite(action.value) ? action.value : state.inputs[action.key],
-        },
+        inputs: next,
         isCustomEdited: true,
+        needsHashSync: true,
       };
-    case 'SET_ASSUMPTION':
+    }
+    case 'SET_ASSUMPTION': {
+      const next = sanitizeScenario({
+        ...state.inputs,
+        assumptions: {
+          ...state.inputs.assumptions,
+          [action.key]: action.value,
+        },
+      });
       return {
-        inputs: {
-          ...state.inputs,
-          assumptions: {
-            ...state.inputs.assumptions,
-            [action.key]: action.value,
-          },
-        },
+        inputs: next,
         isCustomEdited: true,
+        needsHashSync: true,
       };
-    case 'APPLY_GIFT_REWRITE':
+    }
+    case 'APPLY_GIFT_REWRITE': {
+      const next = sanitizeScenario({
+        ...state.inputs,
+        discountRate: action.rewrite.promoDiscountRate,
+        assumptions: {
+          ...state.inputs.assumptions,
+          giftCost: action.rewrite.giftCost,
+          giftPerceivedValue: action.rewrite.perceivedValue,
+          selectedRewriteId: action.rewrite.id,
+        },
+        enabledLevers: {
+          ...state.inputs.enabledLevers,
+          gift: true,
+        },
+      });
       return {
-        inputs: {
-          ...state.inputs,
-          assumptions: {
-            ...state.inputs.assumptions,
-            giftCost: action.giftCost,
-            giftPerceivedValue: action.perceivedValue,
-          },
-          enabledLevers: {
-            ...state.inputs.enabledLevers,
-            gift: true,
-          },
-        },
+        inputs: next,
         isCustomEdited: true,
+        needsHashSync: true,
       };
-    case 'TOGGLE_LEVER':
+    }
+    case 'TOGGLE_LEVER': {
+      const next = sanitizeScenario({
+        ...state.inputs,
+        enabledLevers: {
+          ...state.inputs.enabledLevers,
+          [action.id]: !state.inputs.enabledLevers[action.id],
+        },
+      });
       return {
-        inputs: {
-          ...state.inputs,
-          enabledLevers: {
-            ...state.inputs.enabledLevers,
-            [action.id]: !state.inputs.enabledLevers[action.id],
-          },
-        },
+        inputs: next,
         isCustomEdited: true,
+        needsHashSync: true,
       };
+    }
     case 'RESET_PRESET':
       return {
-        inputs: createInitialScenario(state.inputs.niche),
+        inputs: sanitizeScenario(createInitialScenario(state.inputs.niche)),
         isCustomEdited: false,
+        needsHashSync: false,
       };
-    case 'LOAD_SCENARIO':
+    case 'LOAD_FROM_HASH':
       return {
-        inputs: action.inputs,
-        isCustomEdited: true,
+        inputs: sanitizeScenario(action.inputs),
+        isCustomEdited: action.isCustomEdited,
+        needsHashSync: false,
       };
   }
 }
 
-function initFromLocation(): {
+function parseLocationHash(rawHash: string): {
   initialState: AppState;
-  initialChallenge: ChallengePayload | null;
-  initialWarning: string | null;
+  incomingChallenge: ChallengePayload | null;
+  warning: string | null;
 } {
-  if (typeof window === 'undefined') {
-    return {
-      initialState: { inputs: createInitialScenario('salon'), isCustomEdited: false },
-      initialChallenge: null,
-      initialWarning: null,
-    };
-  }
-
-  const decoded = decodeHash(window.location.hash);
+  const decoded = decodeHash(rawHash);
   if (decoded.kind === 'scenario') {
     return {
-      initialState: { inputs: decoded.inputs, isCustomEdited: true },
-      initialChallenge: null,
-      initialWarning: decoded.warning,
+      initialState: {
+        inputs: sanitizeScenario(decoded.inputs),
+        isCustomEdited: true,
+        needsHashSync: false,
+      },
+      incomingChallenge: null,
+      warning: decoded.warning,
     };
   }
   if (decoded.kind === 'challenge') {
     const base = createInitialScenario(decoded.challenge.niche);
+    // Align proportionalCostShare with the challenge quiz's unchanged-cost assumption (P2.11)
+    const aligned = sanitizeScenario({
+      ...base,
+      discountRate: decoded.challenge.discountRate,
+      marginRate: decoded.challenge.marginRate,
+      avgCheck: decoded.challenge.avgCheck,
+      assumptions: {
+        ...base.assumptions,
+        proportionalCostShare: 0,
+        giftCost: decoded.challenge.giftCost,
+      },
+    });
     return {
       initialState: {
-        inputs: {
-          ...base,
-          discountRate: decoded.challenge.discountRate,
-          marginRate: decoded.challenge.marginRate,
-          avgCheck: decoded.challenge.avgCheck,
-          assumptions: {
-            ...base.assumptions,
-            giftCost: decoded.challenge.giftCost,
-          },
-        },
+        inputs: aligned,
         isCustomEdited: false,
+        needsHashSync: false,
       },
-      initialChallenge: decoded.challenge,
-      initialWarning: decoded.warning,
+      incomingChallenge: decoded.challenge,
+      warning: decoded.warning,
     };
   }
   if (decoded.kind === 'invalid') {
     return {
-      initialState: { inputs: createInitialScenario('salon'), isCustomEdited: false },
-      initialChallenge: null,
-      initialWarning: decoded.warning,
+      initialState: {
+        inputs: sanitizeScenario(createInitialScenario('salon')),
+        isCustomEdited: false,
+        needsHashSync: false,
+      },
+      incomingChallenge: null,
+      warning: decoded.warning,
     };
   }
   return {
-    initialState: { inputs: createInitialScenario('salon'), isCustomEdited: false },
-    initialChallenge: null,
-    initialWarning: null,
+    initialState: {
+      inputs: sanitizeScenario(createInitialScenario('salon')),
+      isCustomEdited: false,
+      needsHashSync: false,
+    },
+    incomingChallenge: null,
+    warning: null,
   };
+}
+
+function initFromLocation() {
+  if (typeof window === 'undefined') {
+    return parseLocationHash('');
+  }
+  return parseLocationHash(window.location.hash);
+}
+
+function replaceUrlCleanHash(nextHash: string | null) {
+  if (typeof window === 'undefined') return;
+  if (nextHash) {
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, '', nextHash);
+    }
+  } else if (window.location.hash) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
 }
 
 function scrollToId(id: string) {
@@ -173,36 +219,124 @@ function scrollToId(id: string) {
 export function App() {
   const boot = useMemo(() => initFromLocation(), []);
   const [state, dispatch] = useReducer(reducer, boot.initialState);
-  const [challengePayload, setChallengePayload] = useState<ChallengePayload | null>(
-    boot.initialChallenge,
+  const [incomingChallenge, setIncomingChallenge] = useState<ChallengePayload | null>(
+    boot.incomingChallenge,
   );
-  const [warning, setWarning] = useState<string | null>(boot.initialWarning);
+  const [previewChallenge, setPreviewChallenge] = useState<ChallengePayload | null>(null);
+  const [warning, setWarning] = useState<string | null>(boot.warning);
   const [horizon, setHorizon] = useState<'monthly' | 'annual'>('annual');
   const syncTimer = useRef<number | null>(null);
+
+  const cancelPendingHashSync = useCallback(() => {
+    if (syncTimer.current !== null) {
+      window.clearTimeout(syncTimer.current);
+      syncTimer.current = null;
+    }
+  }, []);
 
   const report = useMemo(() => calculateReport(state.inputs), [state.inputs]);
   const sanitized = report.sanitizedInputs;
   const activePreset = useMemo(() => getPreset(sanitized.niche), [sanitized.niche]);
   const actionKit = useMemo(() => generateActionKit(sanitized, report), [sanitized, report]);
+
+  const activeChallenge = previewChallenge ?? incomingChallenge;
   const challengeQuestion = useMemo(
-    () => (challengePayload ? buildChallengeQuestion(challengePayload) : null),
-    [challengePayload],
+    () => (activeChallenge ? buildChallengeQuestion(activeChallenge) : null),
+    [activeChallenge],
+  );
+  const challengeKey = activeChallenge
+    ? `${activeChallenge.niche}-${activeChallenge.discountRate}-${activeChallenge.marginRate}-${activeChallenge.avgCheck}-${activeChallenge.giftCost}`
+    : 'none';
+
+  // Sync local edits to URL hash (debounced 300ms, replaceState to avoid history spam)
+  useEffect(() => {
+    if (!state.needsHashSync || incomingChallenge) return;
+    cancelPendingHashSync();
+    syncTimer.current = window.setTimeout(() => {
+      syncTimer.current = null;
+      const nextHash = encodeScenarioHash(sanitized);
+      replaceUrlCleanHash(nextHash);
+    }, 300);
+    return cancelPendingHashSync;
+  }, [sanitized, state.needsHashSync, incomingChallenge, cancelPendingHashSync]);
+
+  // React to external same-document hash navigation (P2.3)
+  useEffect(() => {
+    const handleHashChange = () => {
+      cancelPendingHashSync();
+      const parsed = parseLocationHash(window.location.hash);
+      dispatch({
+        type: 'LOAD_FROM_HASH',
+        inputs: parsed.initialState.inputs,
+        isCustomEdited: parsed.initialState.isCustomEdited,
+      });
+      setIncomingChallenge(parsed.incomingChallenge);
+      setPreviewChallenge(null);
+      setWarning(parsed.warning);
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, [cancelPendingHashSync]);
+
+  // Any local scenario edit exits incoming-challenge mode so edits synchronize to URL (P2.2)
+  const dispatchLocalEdit = useCallback(
+    (action: Extract<AppAction, { type: 'SET_FIELD' | 'SET_ASSUMPTION' | 'APPLY_GIFT_REWRITE' | 'TOGGLE_LEVER' }>) => {
+      if (incomingChallenge) {
+        setIncomingChallenge(null);
+      }
+      if (warning) {
+        setWarning(null);
+      }
+      dispatch(action);
+    },
+    [incomingChallenge, warning],
   );
 
-  // Sync edited state to URL hash (debounced 300ms, replaceState to avoid history spam)
-  useEffect(() => {
-    if (!state.isCustomEdited || challengePayload) return;
-    if (syncTimer.current !== null) window.clearTimeout(syncTimer.current);
-    syncTimer.current = window.setTimeout(() => {
-      const nextHash = encodeScenarioHash(sanitized);
-      if (window.location.hash !== nextHash) {
-        window.history.replaceState(null, '', nextHash);
+  const handleSelectNiche = useCallback(
+    (niche: NicheId) => {
+      cancelPendingHashSync();
+      setIncomingChallenge(null);
+      setPreviewChallenge(null);
+      setWarning(null);
+      dispatch({ type: 'SELECT_NICHE', niche });
+      // Replace any previous private hash with a clean preset hash (P1.6)
+      const cleanPreset = createInitialScenario(niche);
+      replaceUrlCleanHash(encodeScenarioHash(cleanPreset));
+    },
+    [cancelPendingHashSync],
+  );
+
+  const handleResetPreset = useCallback(() => {
+    cancelPendingHashSync();
+    setIncomingChallenge(null);
+    setPreviewChallenge(null);
+    setWarning(null);
+    dispatch({ type: 'RESET_PRESET' });
+    // Clear previous private hash on reset (clean root for default salon, clean preset hash otherwise) (P1.6)
+    if (sanitized.niche === 'salon') {
+      replaceUrlCleanHash(null);
+    } else {
+      replaceUrlCleanHash(encodeScenarioHash(createInitialScenario(sanitized.niche)));
+    }
+  }, [cancelPendingHashSync, sanitized.niche]);
+
+  const handleDismissChallenge = useCallback(
+    (scrollToInputs: boolean) => {
+      if (previewChallenge) {
+        setPreviewChallenge(null);
+      } else if (incomingChallenge) {
+        cancelPendingHashSync();
+        setIncomingChallenge(null);
+        setWarning(null);
+        // Replace #challenge hash so refresh does not reopen a dismissed banner (P2.2)
+        replaceUrlCleanHash(encodeScenarioHash(sanitized));
       }
-    }, 300);
-    return () => {
-      if (syncTimer.current !== null) window.clearTimeout(syncTimer.current);
-    };
-  }, [sanitized, state.isCustomEdited, challengePayload]);
+      if (scrollToInputs) {
+        scrollToId('sec-inputs');
+      }
+    },
+    [previewChallenge, incomingChallenge, cancelPendingHashSync, sanitized],
+  );
 
   const handlePreviewChallenge = (niche: NicheId) => {
     const preset = getPreset(niche);
@@ -222,8 +356,10 @@ export function App() {
             avgCheck: preset.defaults.avgCheck,
             giftCost: preset.defaults.assumptions.giftCost,
           };
-    setChallengePayload(payload);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setPreviewChallenge(payload);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   };
 
   return (
@@ -276,12 +412,10 @@ export function App() {
 
       {challengeQuestion && (
         <ChallengeBanner
+          key={challengeKey}
           question={challengeQuestion}
-          onStartOwn={() => {
-            setChallengePayload(null);
-            scrollToId('sec-inputs');
-          }}
-          onDismiss={() => setChallengePayload(null)}
+          onStartOwn={() => handleDismissChallenge(true)}
+          onDismiss={() => handleDismissChallenge(false)}
         />
       )}
 
@@ -291,12 +425,12 @@ export function App() {
           report={report}
           presets={NICHE_PRESETS}
           isCustomEdited={state.isCustomEdited}
-          onSelectNiche={(niche) => dispatch({ type: 'SELECT_NICHE', niche })}
-          onChangeDiscountPct={(pct) =>
-            dispatch({ type: 'SET_FIELD', key: 'discountRate', value: pct / 100 })
+          onSelectNiche={handleSelectNiche}
+          onChangeDiscountRate={(rate) =>
+            dispatchLocalEdit({ type: 'SET_FIELD', key: 'discountRate', value: rate })
           }
-          onChangeMarginPct={(pct) =>
-            dispatch({ type: 'SET_FIELD', key: 'marginRate', value: pct / 100 })
+          onChangeMarginRate={(rate) =>
+            dispatchLocalEdit({ type: 'SET_FIELD', key: 'marginRate', value: rate })
           }
           onScrollToInputs={() => scrollToId('sec-inputs')}
           onScrollToRetention={() => scrollToId('sec-retention')}
@@ -305,9 +439,11 @@ export function App() {
         <ScenarioControls
           inputs={sanitized}
           report={report}
-          onUpdateField={(key, value) => dispatch({ type: 'SET_FIELD', key, value })}
-          onUpdateAssumption={(key, value) => dispatch({ type: 'SET_ASSUMPTION', key, value })}
-          onResetPreset={() => dispatch({ type: 'RESET_PRESET' })}
+          onUpdateField={(key, value) => dispatchLocalEdit({ type: 'SET_FIELD', key, value })}
+          onUpdateAssumption={(key, value) =>
+            dispatchLocalEdit({ type: 'SET_ASSUMPTION', key, value })
+          }
+          onResetPreset={handleResetPreset}
           onScrollToWaterfall={() => scrollToId('sec-levers')}
         />
 
@@ -315,8 +451,8 @@ export function App() {
           inputs={sanitized}
           report={report}
           preset={activePreset}
-          onApplyGiftRewrite={(giftCost, perceivedValue) =>
-            dispatch({ type: 'APPLY_GIFT_REWRITE', giftCost, perceivedValue })
+          onApplyGiftRewrite={(rewrite) =>
+            dispatchLocalEdit({ type: 'APPLY_GIFT_REWRITE', rewrite })
           }
         />
 
@@ -324,27 +460,29 @@ export function App() {
           inputs={sanitized}
           report={report}
           onChangeRetentionShare={(share) =>
-            dispatch({ type: 'SET_ASSUMPTION', key: 'retentionShare', value: share })
+            dispatchLocalEdit({ type: 'SET_ASSUMPTION', key: 'retentionShare', value: share })
           }
         />
 
         <section id="sec-levers" className="section" aria-labelledby="levers-title">
           <div className="container">
             <div className="section__header" style={{ marginBottom: 24 }}>
-              <p className="eyebrow">05 — Рычаги без рекламы и скидок</p>
+              <p className="eyebrow">05&nbsp;— Рычаги без рекламы и&nbsp;скидок</p>
               <h2 id="levers-title" className="section__title">
                 Где лежат скрытые деньги вашей клиентской базы
               </h2>
               <p className="section__lead">
-                Включайте и&nbsp;выключайте механики — водопад пересчитает суммарный эффект без
+                Включайте и&nbsp;выключайте механики&nbsp;— водопад пересчитает суммарный эффект без
                 двойного счёта. Спящая база считается разовым касанием, а&nbsp;не&nbsp;умножается
                 на&nbsp;12.
               </p>
             </div>
 
-            <div className="horizon-switch" role="group" aria-label="Горизонт расчёта">
+            <div className="horizon-switch" role="radiogroup" aria-label="Горизонт расчёта">
               <button
                 type="button"
+                role="radio"
+                aria-checked={horizon === 'annual'}
                 className={`seg-btn${horizon === 'annual' ? ' seg-btn--active' : ''}`}
                 onClick={() => setHorizon('annual')}
               >
@@ -352,6 +490,8 @@ export function App() {
               </button>
               <button
                 type="button"
+                role="radio"
+                aria-checked={horizon === 'monthly'}
                 className={`seg-btn${horizon === 'monthly' ? ' seg-btn--active' : ''}`}
                 onClick={() => setHorizon('monthly')}
               >
@@ -363,7 +503,7 @@ export function App() {
               <GrowthLevers
                 report={report}
                 horizon={horizon}
-                onToggleLever={(id) => dispatch({ type: 'TOGGLE_LEVER', id })}
+                onToggleLever={(id) => dispatchLocalEdit({ type: 'TOGGLE_LEVER', id })}
               />
               <Waterfall report={report} horizon={horizon} />
             </div>
@@ -387,13 +527,13 @@ export function App() {
       <div className="mobile-sticky-bar">
         <div>
           <div className="mobile-sticky-bar__val">
-            {formatRub(report.totalFirstCohortDelta, { signed: true, approx: true })}/когорта
+            {formatRub(report.totalFirstCohortDelta, { signed: true, approx: true })} (1-я когорта)
             {report.monthlyDeltaPct !== null
               ? ` · ${formatPct(report.monthlyDeltaPct, { signed: true, decimals: 0 })}`
               : ''}
           </div>
           <div className="mobile-sticky-bar__label tnum">
-            За 12 когорт:{' '}
+            Вкл. разовый возврат · за 12 когорт:{' '}
             {formatRub(report.totalTwelveCohortDelta, {
               signed: true,
               approx: true,

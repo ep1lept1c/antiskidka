@@ -1,11 +1,25 @@
 import { getPreset } from '../content/presets';
 import { buildNicheScripts } from '../content/scripts';
 import {
-  PARAM_BOUNDS, type ActionDay, type ActionKit, type CardPrivacyMode, type ChallengePayload,
-  type ChallengeQuestion, type FinancialReport, type LeverId, type ScenarioInputs, type ShareCardModel,
+  PARAM_BOUNDS,
+  type ActionDay,
+  type ActionKit,
+  type CardPrivacyMode,
+  type ChallengePayload,
+  type ChallengeQuestion,
+  type FinancialReport,
+  type LeverId,
+  type ScenarioInputs,
+  type ShareCardModel,
 } from '../contracts';
 import { formatInt, formatPct, formatRub, ruPlural } from './format';
 import { clampNumber } from './validation';
+
+function formatExactPct(fraction: number): string {
+  const scaled = Number((fraction * 100).toPrecision(12));
+  const decimals = Math.abs(scaled - Math.round(scaled)) > 1e-6 ? 1 : 0;
+  return formatPct(fraction, { decimals });
+}
 
 interface Experiment {
   audience: string;
@@ -15,7 +29,7 @@ interface Experiment {
   check: string;
 }
 
-function experimentFor(focus: LeverId, report: FinancialReport): Experiment {
+function experimentFor(focus: LeverId, report: FinancialReport, privateSafe = false): Experiment {
   const { niche, assumptions: a } = report.sanitizedInputs;
   const preset = getPreset(niche);
   switch (focus) {
@@ -23,49 +37,74 @@ function experimentFor(focus: LeverId, report: FinancialReport): Experiment {
       const { minRetainedClients, discountedClientsCount } = report.retention;
       return {
         audience: 'новые клиенты, которым обычно предлагают акцию',
-        preparation: `Проверьте материалы и время сотрудника. В расчёте один комплимент обходится в ${formatRub(a.giftCost)}.`,
-        trial: 'В тестовой группе назовите полную цену и предложите подарок по скрипту. В контрольной оставьте прежнюю акцию.',
+        preparation: privateSafe
+          ? 'Проверьте материалы, упаковку и время сотрудника на подготовку комплимента.'
+          : `Проверьте материалы и время сотрудника. В расчёте один комплимент обходится в ${formatRub(a.giftCost)}.`,
+        trial:
+          'В тестовой группе назовите полную цену и предложите подарок по скрипту. В контрольной оставьте прежнюю акцию.',
         measure: 'оплаченные первые визиты, отказы и расходы на выданные подарки',
-        check: minRetainedClients === null ? 'Соберите данные об отказах перед расширением теста.'
-          : `Порог в расчёте — сохранить ${formatInt(minRetainedClients)} из ${formatInt(discountedClientsCount)} клиентов по акции. Сравните доли оплат в обеих группах.`,
+        check: privateSafe
+          ? 'Сравните долю оплат в тестовой и контрольной группах с порогом удержания из расчёта.'
+          : minRetainedClients === null
+            ? 'Соберите данные об отказах перед расширением теста.'
+            : `Порог в расчёте\u00A0— сохранить ${formatInt(minRetainedClients)} из ${formatInt(discountedClientsCount)} клиентов по акции. Сравните доли оплат в обеих группах.`,
       };
     }
     case 'welcome':
       return {
         audience: 'клиенты после первого визита',
-        preparation: 'Найдите два удобных времени для следующего визита. Подготовьте памятку с полезным советом после первого.',
-        trial: 'В тестовой группе вручите памятку и предложите выбрать дату следующего визита. В контрольной завершите встречу как обычно.',
+        preparation:
+          'Найдите два удобных времени для следующего визита. Подготовьте памятку с полезным советом после первого.',
+        trial:
+          'В тестовой группе вручите памятку и предложите выбрать дату следующего визита. В контрольной завершите встречу как обычно.',
         measure: 'повторные записи, фактические оплаты и затраты на памятки',
-        check: 'Проверьте, кто действительно вернулся. Назначьте дату сверки после обычного интервала между визитами.',
+        check:
+          'Проверьте, кто действительно вернулся. Назначьте дату сверки после обычного интервала между визитами.',
       };
     case 'upsell':
       return {
         audience: 'клиенты, которым подходит дополнение к основному заказу',
-        preparation: `Проверьте цену и переменные расходы на дополнение «${preset.upsellName}». В расчёте с продажи остаётся ${formatRub(a.upsellNetContribution)}.`,
-        trial: 'До оплаты предложите тестовой группе два варианта с итоговой ценой каждого. Контрольной покажите обычное предложение.',
+        preparation: privateSafe
+          ? `Проверьте цену, состав и время выполнения дополнения «${preset.upsellName}».`
+          : `Проверьте цену и переменные расходы на дополнение «${preset.upsellName}». В расчёте с продажи остаётся ${formatRub(a.upsellNetContribution)}.`,
+        trial:
+          'До оплаты предложите тестовой группе два варианта с итоговой ценой каждого. Контрольной покажите обычное предложение.',
         measure: 'число предложений, оплаченных дополнений и отказов от основного заказа',
-        check: `Сравните долю покупок с ориентиром ${formatPct(a.upsellAttachRate)}. Проверьте, хватает ли времени на выполнение дополнений.`,
+        check: privateSafe
+          ? 'Сравните долю оплаченных дополнений с плановой. Проверьте, хватает ли времени на их выполнение.'
+          : `Сравните долю покупок с ориентиром ${formatPct(a.upsellAttachRate)}. Проверьте, хватает ли времени на выполнение дополнений.`,
       };
     case 'referral':
       return {
         audience: 'клиенты после выполнения заказа',
-        preparation: 'Сделайте карточку с примером работы, контактом и кодовым словом «Знакомство». Отведите в журнале графу для этого кода.',
-        trial: 'Только в тестовой группе спросите «Есть знакомые с похожей задачей? Мы можем прислать карточку, которую удобно переслать».',
+        preparation:
+          'Сделайте карточку с примером работы, контактом и кодовым словом «Знакомство». Отведите в журнале графу для этого кода.',
+        trial:
+          'Только в тестовой группе спросите «Есть знакомые с похожей задачей? Мы можем прислать карточку, которую удобно переслать».',
         measure: 'выданные карточки, обращения по коду, новые оплаты и затраты на благодарность',
-        check: `Сверьте код с первой оплатой каждого нового клиента. Ориентир — ${formatInt(100 * a.referralRate)} новых оплат на 100 клиентов.`,
+        check: privateSafe
+          ? 'Сверьте код с первой оплатой каждого нового клиента и сравните с плановой долей рекомендаций.'
+          : `Сверьте код с первой оплатой каждого нового клиента. Ориентир\u00A0— ${formatInt(100 * a.referralRate)} новых оплат на 100 клиентов.`,
       };
     case 'reactivation':
       return {
         audience: 'давние клиенты с согласием на сообщения, без действующей записи',
-        preparation: 'Удалите повторы и отписавшихся из списка. Для каждого контакта выберите повод вернуться по последнему заказу.',
-        trial: 'Отправьте тестовой группе одно личное сообщение по скрипту. Контрольную оставьте без рассылки, чтобы измерить обычные возвраты.',
+        preparation:
+          'Удалите повторы и отписавшихся из списка. Для каждого контакта выберите повод вернуться по последнему заказу.',
+        trial:
+          'Отправьте тестовой группе одно личное сообщение по скрипту. Контрольную оставьте без рассылки, чтобы измерить обычные возвраты.',
         measure: 'доставленные сообщения, повторные оплаты, отписки и расходы на связь',
-        check: 'Вычтите долю обычных возвратов из доли возвратов после сообщения. Учтите эту кампанию один раз.',
+        check:
+          'Вычтите долю обычных возвратов из доли возвратов после сообщения. Учтите эту кампанию один раз.',
       };
   }
 }
 
-export function generateActionKit(inputs: ScenarioInputs, report: FinancialReport): ActionKit {
+export function generateActionKit(
+  inputs: ScenarioInputs,
+  report: FinancialReport,
+  options?: { privateSafe?: boolean },
+): ActionKit {
   const focusLever = report.topOpportunityId;
   const scripts = buildNicheScripts(inputs, report);
   const days: ActionDay[] = [];
@@ -82,21 +121,20 @@ export function generateActionKit(inputs: ScenarioInputs, report: FinancialRepor
     add('Пересчитайте сценарий', 'Уберите дубли в спящей базе. Введите проверенные данные и выберите только положительный вариант.', 'Обновлённый расчёт', 'reactivation');
     return { focusLever, focusHeadline: 'За семь дней проверим исходные цифры', days, scripts };
   }
-  const plan = experimentFor(focusLever, report);
+  const plan = experimentFor(focusLever, report, Boolean(options?.privateSafe));
   const title = report.levers[focusLever].title;
-  add('Выберите участников', `Аудитория — ${plan.audience}. Запишите результаты прошлой недели для сравнения.`, 'Условия отбора и исходные данные', focusLever);
+  add('Выберите участников', `Аудитория\u00A0— ${plan.audience}. Запишите результаты прошлой недели для сравнения.`, 'Условия отбора и исходные данные', focusLever);
   add('Подготовьте предложение', plan.preparation, 'Текст предложения и затраты на одного клиента', focusLever);
   add('Разделите поток', 'Случайно распределите участников поровну между тестовой и контрольной группами. Пометьте группу в журнале до контакта.', 'Два списка без пересечений', focusLever);
   add('Запустите проверку', plan.trial, 'Журнал контактов и ответов', focusLever);
   add('Проверьте записи', `По каждой группе отметьте ${plan.measure}. Внесите и нулевые результаты.`, 'Таблица результатов по группам', focusLever);
   add('Сверьте оплаты', plan.check, 'Подтверждённые оплаты и дата следующей сверки', focusLever);
   add('Решите, продолжать ли', 'Сравните доход за вычетом переменных расходов на одного участника в каждой группе. При убытке остановите тест. Если оплат мало, продлите наблюдение.', 'Решение и дата повторной проверки', focusLever);
-  return { focusLever, focusHeadline: `Эксперимент на 7 дней — «${title}»`, days, scripts };
+  return { focusLever, focusHeadline: `Эксперимент на 7 дней\u00A0— «${title}»`, days, scripts };
 }
 
 function challengeOptions(correct: number, discount: number, loss: number): [number, number, number] {
   const choices = new Set([correct, Math.round(100 * (1 + discount)), Math.round(100 * (1 + loss))]);
-  // Very small or zero discounts can make two plausible answers identical.
   for (let offset = 10; choices.size < 3; offset += 10) choices.add(correct + offset);
   return [...choices].sort((a, b) => a - b) as [number, number, number];
 }
@@ -105,37 +143,46 @@ export function buildChallengeQuestion(payload: ChallengePayload): ChallengeQues
   const { id: niche, defaults } = getPreset(payload.niche);
   const read = (key: Exclude<keyof ChallengePayload, 'niche'>) => {
     const { min, max } = PARAM_BOUNDS[key];
-    return clampNumber(payload[key], min, max, key === 'giftCost' ? defaults.assumptions.giftCost : defaults[key]);
+    return clampNumber(
+      payload[key],
+      min,
+      max,
+      key === 'giftCost' ? defaults.assumptions.giftCost : defaults[key],
+    );
   };
   const discountRate = read('discountRate');
   const marginRate = read('marginRate');
   const avgCheck = read('avgCheck');
   const giftCost = read('giftCost');
-  // The public quiz assumes unchanged costs. It never needs private scenario fields.
   const loss = discountRate / marginRate;
-  const lift = discountRate < marginRate ? discountRate / (marginRate - discountRate) : null;
+  const diff = marginRate - discountRate;
+  const lift = diff > 1e-12 ? discountRate / diff : null;
   const recoverAtFullPrice = lift === null || 100 * (1 + lift) > Number.MAX_SAFE_INTEGER;
   const target = recoverAtFullPrice ? 100 * loss : 100 * (1 + lift);
-  // Discard only representation noise at whole-visit boundaries (e.g. 125.00000000000001).
   const correctVisits = Math.ceil(Number(target.toPrecision(14)));
   const visits = `${formatInt(correctVisits)} ${ruPlural(correctVisits, 'визит', 'визита', 'визитов')}`;
-  const setup = `Маржинальность ${formatPct(marginRate)}, скидка ${formatPct(discountRate)}. Расходы на визит прежние.`;
+  const setup = `Маржинальность ${formatExactPct(marginRate)}, скидка ${formatExactPct(discountRate)}. Расходы на визит прежние.`;
   const prompt = recoverAtFullPrice
     ? `${setup} Сколько дополнительных визитов по полной цене нужно, чтобы возместить потерю от 100 визитов со скидкой?`
     : `${setup} Сколько визитов со скидкой нужно, чтобы получить столько же маржинального дохода, сколько от 100 по полной цене?`;
   const revealText = recoverAtFullPrice
-    ? `Потеря на каждом визите — ${formatPct(loss, { decimals: 1 })} маржинального дохода. ${lift === null ? 'Нарастить объём по этой цене не поможет. ' : ''}Нужно ещё ${visits} по полной цене.`
+    ? `Потеря на каждом визите\u00A0— ${formatPct(loss, { decimals: 1 })} маржинального дохода. ${lift === null ? 'Нарастить объём по этой цене не поможет. ' : ''}Нужно ещё ${visits} по полной цене.`
     : `Скидка забирает ${formatPct(loss, { decimals: 1 })} маржинального дохода. Чтобы сохранить доход от 100 визитов, потребуется ${visits}.`;
   return {
     payload: { niche, discountRate, marginRate, avgCheck, giftCost },
-    prompt, options: challengeOptions(correctVisits, discountRate, loss), correctVisits,
+    prompt,
+    options: challengeOptions(correctVisits, discountRate, loss),
+    correctVisits,
     lossSharePct: Math.round(100 * loss),
-    extraVisitsPct: Math.round(100 * (recoverAtFullPrice ? loss : lift)), revealText,
+    extraVisitsPct: Math.round(100 * (recoverAtFullPrice ? loss : lift)),
+    revealText,
   };
 }
 
 export function buildShareCardModel(
-  inputs: ScenarioInputs, report: FinancialReport, mode: CardPrivacyMode = 'percent-only',
+  inputs: ScenarioInputs,
+  report: FinancialReport,
+  mode: CardPrivacyMode = 'percent-only',
 ): ShareCardModel {
   const { perVisit, retention, topOpportunityId, sanitizedInputs } = report;
   const threshold = retention.thresholdRatio;
@@ -143,20 +190,35 @@ export function buildShareCardModel(
     nicheLabel: getPreset(inputs.niche).name,
     headlineFact: 'маржинального дохода с визита забирает скидка',
     subFact: perVisit.discountMakesLoss
-      ? 'С такого визита ничего не остаётся на покрытие постоянных расходов.'
+      ? perVisit.discountBreaksEvenZero
+        ? 'Такой визит проходит ровно в\u00A0ноль\u00A0— на покрытие постоянных расходов не\u00A0остаётся ничего.'
+        : 'Каждый такой визит уходит в\u00A0минус\u00A0— объём продаж только увеличивает убыток.'
       : 'Сравните цену акции с себестоимостью подарка и проверьте, сколько клиентов нужно сохранить.',
+    discountPctLabel: formatExactPct(sanitizedInputs.discountRate),
+    marginPctLabel: formatExactPct(sanitizedInputs.marginRate),
     discountPct: Math.round(sanitizedInputs.discountRate * 100),
     marginPct: Math.round(sanitizedInputs.marginRate * 100),
+    discountBreaksEvenZero: perVisit.discountBreaksEvenZero,
     lossSharePct: perVisit.lossShare === null ? null : Math.round(perVisit.lossShare * 100),
-    requiredLiftPct: perVisit.requiredVolumeLift === null ? null : Math.round(perVisit.requiredVolumeLift * 100),
-    minRetainedOf100: threshold !== null && threshold <= 1 ? Math.ceil(Number((100 * threshold).toPrecision(14))) : null,
-    topLeverTitle: topOpportunityId ? report.levers[topOpportunityId].title : 'Сначала проверьте исходные данные',
+    requiredLiftPct:
+      perVisit.requiredVolumeLift === null ? null : Math.round(perVisit.requiredVolumeLift * 100),
+    minRetainedOf100:
+      threshold !== null && threshold <= 1
+        ? Math.ceil(Number((100 * threshold).toPrecision(14)))
+        : null,
+    topLeverTitle: topOpportunityId
+      ? report.levers[topOpportunityId].title
+      : 'Сначала проверьте исходные данные',
     footerLabel: 'Бизнес пА-новому',
   };
   if (mode !== 'with-rubles') return { mode: 'percent-only', ...details };
   return {
-    mode, ...details,
+    mode,
+    ...details,
     monthlyDiscountDrainFormatted: formatRub(report.monthlyDiscountDrain, { compact: true }),
-    twelveCohortPotentialFormatted: formatRub(report.totalTwelveCohortDelta, { signed: true, compact: true }),
+    twelveCohortPotentialFormatted: formatRub(report.totalTwelveCohortDelta, {
+      signed: true,
+      compact: true,
+    }),
   };
 }
