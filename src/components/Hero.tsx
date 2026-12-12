@@ -36,6 +36,13 @@ export function Hero({
   });
 
   const activePreset = presets.find((p) => p.id === inputs.niche) ?? presets[0];
+  const heroInputWidth = (rate: number): string => {
+    const pct = Number((rate * 100).toPrecision(12));
+    const text = String(Number(pct.toFixed(2)));
+    return `${Math.max(3.6, Number((text.length * 1.05 + 0.35).toFixed(2)))}ch`;
+  };
+  const reactivationIncluded =
+    report.levers.reactivation.enabled && report.levers.reactivation.isApplicable;
 
   return (
     <section className="section section--hero" aria-labelledby="hero-title">
@@ -48,6 +55,7 @@ export function Hero({
               <span className="hero-inline-chip">
                 <DraftNumberInput
                   className="hero-inline-input"
+                  style={{ width: heroInputWidth(inputs.discountRate) }}
                   ariaLabel="Процент скидки"
                   min={0}
                   max={50}
@@ -66,6 +74,7 @@ export function Hero({
               <span className="hero-inline-chip">
                 <DraftNumberInput
                   className="hero-inline-input"
+                  style={{ width: heroInputWidth(inputs.marginRate) }}
                   ariaLabel="Маржинальность в процентах"
                   min={5}
                   max={95}
@@ -171,7 +180,9 @@ export function Hero({
                 })}
               </p>
               <p className="ledger-metric__meta tnum">
-                за&nbsp;12 когорт (разовый возврат базы учтён один раз)
+                {reactivationIncluded
+                  ? 'за\u00A012 когорт (разовый возврат базы учтён один раз)'
+                  : 'за\u00A012 когорт (возврат спящей базы сейчас выключен)'}
               </p>
             </div>
 

@@ -266,6 +266,36 @@ describe('Cohorts and opportunities', () => {
       reportOn.totalTwelveCohortDelta - reportOff.totalTwelveCohortDelta,
     );
     expect(reportOff.levers.gift.incrementalIfEnabledTwelve).toBe(-43776);
+
+    // Pass 3 P1-1: #v1?niche=salon&n=5000&p=210600&m=80&d=10.1&s=1.7&g=20909 (-1 RUB at 100% -> impossible)
+    const tightLoss = salon();
+    tightLoss.newClients = 5000;
+    tightLoss.avgCheck = 210600;
+    tightLoss.marginRate = 0.8;
+    tightLoss.discountRate = 0.101;
+    tightLoss.assumptions.proportionalCostShare = 0.017;
+    tightLoss.assumptions.giftCost = 20909;
+    const tightReport = calculateReport(tightLoss);
+    expect(tightReport.retention.deltaAtCurrentRetention).toBeCloseTo(-1, 4);
+    expect(tightReport.retention.impossibleToBreakEven).toBe(true);
+    expect(tightReport.retention.minRetainedClients).toBeNull();
+
+    // Pass 3 P2-5: unrelated large dormantBase must NOT suppress genuine +1.20 RUB/yr gift opportunity
+    const bigDormant = salon();
+    bigDormant.newClients = 1;
+    bigDormant.avgCheck = 290001;
+    bigDormant.marginRate = 0.95;
+    bigDormant.discountRate = 0.1;
+    bigDormant.dormantBase = 50000;
+    bigDormant.assumptions.giftCost = 29000;
+    bigDormant.assumptions.welcomeDeltaRepeat = 0;
+    bigDormant.assumptions.referralRate = 0;
+    bigDormant.assumptions.upsellAttachRate = 0;
+    bigDormant.assumptions.reactivationRate = 0;
+    enableMask(bigDormant, 1);
+    const bigDormantReport = calculateReport(bigDormant);
+    expect(bigDormantReport.levers.gift.twelveCohortDelta).toBeCloseTo(1.2, 6);
+    expect(bigDormantReport.topOpportunityId).toBe('gift');
   });
 
   it('handles the retention endpoints, a prohibitive gift and a nonpositive denominator', () => {

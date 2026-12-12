@@ -1,5 +1,6 @@
 import type { FinancialReport, ScenarioAssumptions, ScenarioInputs } from '../contracts';
 import { PARAM_BOUNDS } from '../contracts';
+import { formatExactPct } from '../core/actionKit';
 import { formatInt, formatPct, formatRub, ruPlural } from '../core/format';
 import { DraftNumberInput } from './DraftNumberInput';
 
@@ -185,7 +186,7 @@ export function ScenarioControls({
                   type="range"
                   className="slider"
                   aria-label="Маржинальность с визита"
-                  aria-valuetext={`${formatPct(inputs.marginRate, { decimals: 1 })}`}
+                  aria-valuetext={formatExactPct(inputs.marginRate)}
                   min={5}
                   max={95}
                   step={marginSlider.step}
@@ -225,7 +226,7 @@ export function ScenarioControls({
                   type="range"
                   className="slider"
                   aria-label="Текущая скидка"
-                  aria-valuetext={`${formatPct(inputs.discountRate, { decimals: 1 })}`}
+                  aria-valuetext={formatExactPct(inputs.discountRate)}
                   min={0}
                   max={50}
                   step={discountSlider.step}
@@ -265,7 +266,7 @@ export function ScenarioControls({
                   type="range"
                   className="slider"
                   aria-label="Возврат после первого визита"
-                  aria-valuetext={`${formatPct(inputs.repeatRate, { decimals: 1 })}`}
+                  aria-valuetext={formatExactPct(inputs.repeatRate)}
                   min={0}
                   max={95}
                   step={repeatSlider.step}
@@ -615,7 +616,9 @@ export function ScenarioControls({
               {formatRub(report.totalFirstCohortDelta, { signed: true, approx: true })}
             </p>
             <p className="sticky-rail__sub tnum">
-              первая когорта (с разовым возвратом){' '}
+              {report.levers.reactivation.enabled && report.levers.reactivation.isApplicable
+                ? 'первая когорта (с разовым возвратом) '
+                : 'первая когорта '}
               {report.monthlyDeltaPct !== null &&
                 `(${formatPct(report.monthlyDeltaPct, { signed: true, decimals: 0 })})`}
               <br />

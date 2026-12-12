@@ -293,6 +293,37 @@ describe('Export and privacy', () => {
     expect(fineQuiz.prompt).toContain('14,96');
     expect(fineQuiz.prompt).toContain('15,04');
     expect(fineQuiz.correctVisits).toBe(18800);
+
+    // Pass 3 P1-1: PNG share card must return null minRetainedOf100 when break-even is impossible (-1 RUB)
+    const tightLoss = createInitialScenario('salon');
+    tightLoss.newClients = 5000;
+    tightLoss.avgCheck = 210600;
+    tightLoss.marginRate = 0.8;
+    tightLoss.discountRate = 0.101;
+    tightLoss.assumptions.proportionalCostShare = 0.017;
+    tightLoss.assumptions.giftCost = 20909;
+    expect(buildShareCardModel(tightLoss, calculateReport(tightLoss), 'percent-only').minRetainedOf100).toBeNull();
+
+    // Pass 3 P1-2 & P2-3: Markdown preserves 75,55 %, floors upper loss bound to 66,6 %, and handles exact loss tie (g=800)
+    const fracT = createInitialScenario('salon');
+    fracT.newClients = 5000;
+    fracT.assumptions.retentionShare = 0.7555;
+    const mdFracT = buildMarkdownReport(fracT, calculateReport(fracT), generateActionKit(fracT, calculateReport(fracT)));
+    expect(mdFracT).toContain('75,55%');
+
+    const upperLoss = { ...createInitialScenario('salon'), avgCheck: 2000, marginRate: 0.2, discountRate: 0.4, repeatRate: 0 };
+    upperLoss.assumptions.giftCost = 1000;
+    upperLoss.assumptions.retentionShare = 0.5;
+    const mdUpper = buildMarkdownReport(upperLoss, calculateReport(upperLoss), generateActionKit(upperLoss, calculateReport(upperLoss)));
+    expect(mdUpper).toContain('66,6\u00A0%');
+    expect(mdUpper).not.toContain('66,7\u00A0%');
+
+    const equalLoss = { ...createInitialScenario('salon'), avgCheck: 2000, marginRate: 0.2, discountRate: 0.4, repeatRate: 0 };
+    equalLoss.assumptions.giftCost = 800;
+    equalLoss.assumptions.retentionShare = 1;
+    const mdEqual = buildMarkdownReport(equalLoss, calculateReport(equalLoss), generateActionKit(equalLoss, calculateReport(equalLoss)));
+    expect(mdEqual).toContain('одинаковый убыток');
+    expect(mdEqual).not.toContain('комплимент сокращает убыток');
   });
 
   it('strips arbitrary query parameters when building public share URLs (P2.10)', () => {

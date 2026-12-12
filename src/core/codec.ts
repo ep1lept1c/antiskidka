@@ -1,4 +1,4 @@
-import { createInitialScenario, NICHE_PRESETS } from '../content/presets';
+import { createInitialScenario, getPreset, NICHE_PRESETS } from '../content/presets';
 import {
   LEVER_ORDER,
   PARAM_BOUNDS,
@@ -67,9 +67,19 @@ export function encodeScenarioHash(inputs: ScenarioInputs): string {
     if (value === null || value === initial) continue;
     params.set(fields[key], PARAM_BOUNDS[key].max <= 1 ? percent(value) : String(value));
   }
+  const preset = getPreset(clean.niche);
+  const inferredRewriteId =
+    preset.rewrites.find(
+      (item) =>
+        item.giftCost === clean.assumptions.giftCost &&
+        item.perceivedValue === clean.assumptions.giftPerceivedValue,
+    )?.id ??
+    preset.rewrites[0]?.id ??
+    null;
   if (
     clean.assumptions.selectedRewriteId &&
-    clean.assumptions.selectedRewriteId !== defaults.assumptions.selectedRewriteId
+    (clean.assumptions.selectedRewriteId !== defaults.assumptions.selectedRewriteId ||
+      clean.assumptions.selectedRewriteId !== inferredRewriteId)
   ) {
     params.set('rw', clean.assumptions.selectedRewriteId);
   }

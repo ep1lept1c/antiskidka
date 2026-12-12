@@ -13,18 +13,18 @@ import { formatInt, formatPct, formatRub, safeDiv } from './format';
 import { sanitizeScenario } from './validation';
 
 function zeroTol(scale: number): number {
-  return Math.max(1e-9, Math.abs(scale) * 1e-11);
+  return Math.max(1e-12, Math.abs(scale) * 1e-13);
 }
 
 function snapZero(value: number, scale: number): number {
   return Math.abs(value) <= zeroTol(scale) ? 0 : value;
 }
 
-function snapNearOne(value: number, tol = 1e-9): number {
+function snapNearOne(value: number, tol = 1e-12): number {
   return Math.abs(value - 1) <= tol ? 1 : value;
 }
 
-export function ceilTolerant(value: number, tol = 1e-9): number {
+export function ceilTolerant(value: number, tol = 1e-11): number {
   if (!Number.isFinite(value)) return value;
   const nearest = Math.round(value);
   if (Math.abs(value - nearest) <= tol * Math.max(1, Math.abs(nearest))) {
@@ -158,15 +158,22 @@ function analyzeRetention(inputs: ScenarioInputs, visit: PerVisitMetrics): Reten
 
   let min: number | null = null;
   if (thresholdRatio !== null && thresholdRatio <= 1 && count > 0) {
-    let candidate = Math.min(count, Math.max(0, ceilTolerant(count * thresholdRatio, 1e-9)));
-    // Reconcile boundary integer directly against tolerant contribution delta (P1-A)
-    while (candidate > 0 && delta((candidate - 1) / count) >= 0) {
-      candidate -= 1;
+    if (delta(1) < 0) {
+      // Exact cash-flow check: even 100% retention loses money, so break-even is impossible (Pass 3 P1-1)
+      impossibleToBreakEven = true;
+      thresholdRatio = safeDiv(before, after) ?? thresholdRatio;
+      min = null;
+    } else {
+      let candidate = Math.min(count, Math.max(0, ceilTolerant(count * thresholdRatio, 1e-11)));
+      // Reconcile boundary integer directly against tolerant contribution delta (P1-A)
+      while (candidate > 0 && delta((candidate - 1) / count) >= 0) {
+        candidate -= 1;
+      }
+      while (candidate < count && delta(candidate / count) < 0) {
+        candidate += 1;
+      }
+      min = candidate;
     }
-    while (candidate < count && delta(candidate / count) < 0) {
-      candidate += 1;
-    }
-    min = candidate;
   }
 
   const points =
@@ -249,7 +256,9 @@ function buildLevers(
     const multiplier = isOneTime ? 1 : 12;
     const enabled = enabledLevers[id];
     const isApplicable = disabledReason === null;
-    const stepScale = Math.max(1, revenueScale, dormantBase * Math.max(1, contribution));
+    const stepScale = isOneTime
+      ? Math.max(1, dormantBase * Math.max(1, contribution, a.reactivationCostPerContact))
+      : Math.max(1, revenueScale);
     const activeMonthly = isApplicable ? snapZero(effect(effectiveClients), stepScale) : 0;
     const monthlyCohortDelta = enabled && isApplicable ? activeMonthly : 0;
     const incrementalIfEnabledMonthly = isApplicable
@@ -425,6 +434,6 @@ export function calculateReport(rawInputs: ScenarioInputs): FinancialReport {
     rankedOpportunities,
     topOpportunityId,
     capacityWarning:
-      perVisit.requiredVolumeLift === null || perVisit.requiredVolumeLift >= 1 - 1e-9,
+      perVisit.requiredVolumeLift === null || perVisit.requiredVolumeLift >= 1 - 1e-12,
   };
 }

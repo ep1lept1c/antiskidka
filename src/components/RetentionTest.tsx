@@ -15,6 +15,12 @@ function formatExpectedClients(val: number): string {
   return `≈\u00A0${val.toFixed(1).replace('.', ',')}`;
 }
 
+function formatFlooredUpperPct(fraction: number): string {
+  // Floor an upper retention bound to 0.1% so the stated limit never overstates into a losing value
+  const pctTenths = Math.floor(Number((fraction * 1000).toPrecision(12))) / 10;
+  return `${pctTenths.toFixed(1).replace('.', ',')}\u00A0%`;
+}
+
 export function RetentionTest({
   inputs,
   report,
@@ -25,9 +31,12 @@ export function RetentionTest({
   const totalDisc = retention.discountedClientsCount;
   const isIntegerCohort =
     totalDisc > 0 && Math.abs(retention.expectedAffectedClients - totalDisc) <= 1e-6;
-  const retentionPctVal = Number((inputs.assumptions.retentionShare * 100).toFixed(2));
+  const retentionPctVal = Number((inputs.assumptions.retentionShare * 100).toPrecision(12));
   const retentionPctLabel = formatExactPct(inputs.assumptions.retentionShare);
   const isWholeRetentionPct = Math.abs(retentionPctVal - Math.round(retentionPctVal)) <= 1e-6;
+  const isTenthRetentionPct =
+    Math.abs(retentionPctVal * 10 - Math.round(retentionPctVal * 10)) <= 1e-5;
+  const pctSliderStep = isWholeRetentionPct ? 1 : isTenthRetentionPct ? 0.1 : 0.01;
 
   const exactExpectedRetained = retention.expectedRetainedClients;
   const isCurrentRetainedExactInt =
@@ -41,7 +50,10 @@ export function RetentionTest({
     }
     if (retention.reducesLossOnly) {
       if (retention.maxRetentionRatio !== null && retention.maxRetentionRatio < 1) {
-        return `Оба варианта убыточны, а подарок дороже скидки: убыток ниже только при удержании до ${formatExactPct(retention.maxRetentionRatio)}.`;
+        return `Оба варианта убыточны, а подарок дороже скидки: убыток ниже только при удержании до ${formatFlooredUpperPct(retention.maxRetentionRatio)}.`;
+      }
+      if (!retention.alwaysProfitable && retention.maxRetentionRatio === 1) {
+        return 'Оба варианта приносят одинаковый убыток с визита\u00A0— экономия возникает только за счёт оттока убыточных визитов.';
       }
       return 'Оба варианта сейчас убыточны, но комплимент сокращает убыток с каждого визита.';
     }
@@ -69,6 +81,9 @@ export function RetentionTest({
     if (retention.reducesLossOnly) {
       if (retention.maxRetentionRatio !== null && retention.maxRetentionRatio < 1) {
         return 'При текущей цене и себестоимости подарка сокращение убытка возникает только за счёт оттока убыточных визитов. Сначала исправьте цену, маржу или стоимость подарка.';
+      }
+      if (!retention.alwaysProfitable && retention.maxRetentionRatio === 1) {
+        return 'Потеря на скидке и себестоимость подарка сейчас равны, и оба варианта уводят визит в минус. Для выхода в плюс сначала проверьте цену, маржу и стоимость подарка.';
       }
       return 'Скидка даёт больший убыток на каждом визите, чем подарок. Для выхода в плюс сначала проверьте цену и маржинальность услуги.';
     }
@@ -152,7 +167,7 @@ export function RetentionTest({
                     aria-valuetext={retentionPctLabel}
                     min={0}
                     max={100}
-                    step={isWholeRetentionPct ? 1 : 0.1}
+                    step={pctSliderStep}
                     value={retentionPctVal}
                     onChange={(e) => onChangeRetentionShare(Number(e.target.value) / 100)}
                   />
@@ -161,6 +176,7 @@ export function RetentionTest({
                 <div className="retention-track-markers">
                   <span>0&nbsp;% (все ушли)</span>
                   {retention.thresholdRatio !== null &&
+                    !retention.impossibleToBreakEven &&
                     retention.thresholdRatio >= 0 &&
                     retention.thresholdRatio <= 1 && (
                       <span className="val-accent">
@@ -172,7 +188,7 @@ export function RetentionTest({
                     retention.maxRetentionRatio > 0 &&
                     retention.maxRetentionRatio < 1 && (
                       <span className="val-loss">
-                        Верхняя граница: {formatExactPct(retention.maxRetentionRatio)}
+                        Верхняя граница: {formatFlooredUpperPct(retention.maxRetentionRatio)}
                       </span>
                     )}
                   <span>100&nbsp;% (все остались)</span>

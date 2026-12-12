@@ -87,6 +87,18 @@ describe('Scenario URLs', () => {
       }
     }
   });
+
+  it('preserves default coffee offer when giftCost is edited to match another offer (Pass 3 P2)', () => {
+    const coffee = createInitialScenario('coffee');
+    const originalId = coffee.assumptions.selectedRewriteId;
+    coffee.assumptions.giftCost = 30; // matches second offer (espresso) cost & perceivedValue
+    const hash = encodeScenarioHash(coffee);
+    expect(hash).toContain(`rw=${originalId}`);
+    const decoded = decodeHash(hash);
+    expect(decoded.kind).toBe('scenario');
+    if (decoded.kind !== 'scenario') throw new Error('Expected scenario');
+    expect(decoded.inputs.assumptions.selectedRewriteId).toBe(originalId);
+  });
 });
 
 describe('Public challenge and malformed URLs', () => {

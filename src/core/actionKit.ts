@@ -258,8 +258,8 @@ export function buildShareCardModel(
     requiredLiftPct:
       perVisit.requiredVolumeLift === null ? null : Math.round(perVisit.requiredVolumeLift * 100),
     minRetainedOf100:
-      threshold !== null && threshold <= 1
-        ? ceilTolerant(100 * threshold, 1e-9)
+      threshold !== null && threshold <= 1 && !retention.impossibleToBreakEven
+        ? ceilTolerant(100 * threshold, 1e-11)
         : null,
     topLeverTitle: topOpportunityId
       ? report.levers[topOpportunityId].title

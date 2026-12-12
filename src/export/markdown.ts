@@ -1,12 +1,17 @@
 import { STUDIO_MECHANICS } from '../content/mechanics';
 import { getPreset } from '../content/presets';
 import type { ActionKit, FinancialReport, ScenarioInputs } from '../contracts';
-import { generateActionKit } from '../core/actionKit';
+import { formatExactPct, generateActionKit } from '../core/actionKit';
 import { ceilTolerant } from '../core/finance';
-import { formatInt, formatPct, formatRub } from '../core/format';
+import { formatInt, formatRub } from '../core/format';
 
 const change = (amount: number) => formatRub(amount, { signed: true });
-const percent = (value: number | null) => formatPct(value, { decimals: 1 });
+const percent = (value: number | null) =>
+  value === null ? '—' : formatExactPct(value);
+const flooredUpperPercent = (value: number) => {
+  const pctTenths = Math.floor(Number((value * 1000).toPrecision(12))) / 10;
+  return `${pctTenths.toFixed(1).replace('.', ',')}\u00A0%`;
+};
 const volume = (value: number | null) =>
   value === null ? 'Объёмом не окупить' : percent(value);
 
@@ -89,7 +94,11 @@ export function buildMarkdownReport(
   } else if (retention.reducesLossOnly) {
     if (retention.maxRetentionRatio !== null && retention.maxRetentionRatio < 1) {
       lines.push(
-        `Оба варианта убыточны на визите, причём подарок обходится дороже скидки: сокращение убытка достигается только при удержании не выше ${percent(retention.maxRetentionRatio)} за счёт снижения числа убыточных визитов.`,
+        `Оба варианта убыточны на визите, причём подарок обходится дороже скидки: сокращение убытка достигается только при удержании не выше ${flooredUpperPercent(retention.maxRetentionRatio)} за счёт снижения числа убыточных визитов.`,
+      );
+    } else if (!retention.alwaysProfitable && retention.maxRetentionRatio === 1) {
+      lines.push(
+        'Оба варианта приносят одинаковый убыток на визите; уменьшение убытка при удержании ниже 100\u00A0% происходит только за счёт снижения числа убыточных визитов.',
       );
     } else {
       lines.push(
